@@ -92,6 +92,7 @@ internal sealed class PlannerWindow : Form
     Poe2Expedition? expedition;
     ExpeditionClientRange? clientRange;
     bool rangeFromClient;
+    float? lastClientRange;
     CancellationTokenSource? solving;
     Poe2Expedition.Snapshot snapshot = Poe2Expedition.Snapshot.None;
     Poe2Live.TerrainData? terrain;
@@ -283,6 +284,7 @@ internal sealed class PlannerWindow : Form
         routeNeedsReposition = false;
         observedPlacementRange = 0;
         rangeFromClient = false;
+        lastClientRange = null;
         mapVisibility.Reset();
         nextCombinationRead = 0;
         routeFrame.Reset(); nextOverlayRaise = 0;
@@ -319,7 +321,7 @@ internal sealed class PlannerWindow : Form
             {
                 AppDiagnostics.Write("area-change", $"{area:X}/{hash} -> {currentArea:X}/{currentHash}; {code}");
                 ResetArea(); area = currentArea; hash = currentHash;
-                rangeStoreKey = $"{process!.ProcessId}:{hash}:{code}";
+                rangeStoreKey = $"{process!.ProcessId}:{hash}:{code}:complete-charges-v2";
                 observedPlacementRange = ObservedRangeStore.Load(rangeStoreKey);
             }
             UpdateMarket(currentArea);
@@ -327,22 +329,29 @@ internal sealed class PlannerWindow : Form
             var entities = live.Entities(currentArea, player, expeditionOnly: true);
             var s = expedition.Read(live, ingame, currentArea, code, entities);
             float previousObservedRange = observedPlacementRange;
-            observedPlacementRange = ExpeditionGeometry.ObserveOrderedRange(s.PlacedExplosives, s.PlacedExplosiveIds, observedPlacementRange);
+            observedPlacementRange = ExpeditionGeometry.ObserveCompleteRange(s.PlacedExplosives, s.PlacedExplosiveIds,
+                s.TotalExplosives, s.RemainingExplosives, s.CounterVerified, observedPlacementRange);
             if (observedPlacementRange > previousObservedRange) ObservedRangeStore.Save(rangeStoreKey, observedPlacementRange);
             AppDiagnostics.Write("range", $"base={s.AutoRangeGrid:0.##}; observed={observedPlacementRange:0.##}");
             rangeFromClient = false;
             if (clientRange is not null && clientRange.TryRead(currentArea, out var effectiveRange))
             {
                 rangeFromClient = true;
+                lastClientRange = effectiveRange.Maximum;
                 s = s with { AutoRangeGrid = effectiveRange.Maximum };
                 AppDiagnostics.Write("client-range", $"maximum={effectiveRange.Maximum}; modifier={effectiveRange.ModifierPercent}; grand={effectiveRange.GrandExpedition}");
+            }
+            else if (lastClientRange is { } knownRange)
+            {
+                rangeFromClient = true;
+                s = s with { AutoRangeGrid = knownRange };
             }
             else s = s with { AutoRangeGrid = Math.Max(s.AutoRangeGrid, observedPlacementRange) };
             bool geometryChanged = snapshot.HasEncounter &&
                 (snapshot.AutoRangeGrid != s.AutoRangeGrid || snapshot.AutoRadiusGrid != s.AutoRadiusGrid || snapshot.TotalExplosives != s.TotalExplosives);
             string geometryChange = $"bombas {snapshot.TotalExplosives}->{s.TotalExplosives}; alcance {snapshot.AutoRangeGrid:0.##}->{s.AutoRangeGrid:0.##}; raio {snapshot.AutoRadiusGrid:0.##}->{s.AutoRadiusGrid:0.##}; contador={s.CounterVerified}";
             snapshot = s;
-            if (s.PlacedExplosives.Count == 0) routeNeedsReposition = false;
+            if (s.CounterVerified && s.KnownPlacedCount == 0) routeNeedsReposition = false;
             if (!s.HasEncounter || s.Detonated)
             {
                 if (route is not null || solving is not null) InvalidatePlan(preservePreview: false);
@@ -354,6 +363,8 @@ internal sealed class PlannerWindow : Form
                 status.Text = "Contador temporariamente indisponível; mantendo a última rota válida.";
                 return;
             }
+            if (!routeDisplay.AllowsAutomaticRefresh(s.KnownPlacedCount)) CancelSearch();
+            AppDiagnostics.Write("charges", $"total={s.TotalExplosives}; restantes={s.RemainingExplosives}; colocadas={s.KnownPlacedCount}; visíveis={s.PlacedExplosives.Count}");
             if (terrain is null && DateTime.UtcNow >= nextTerrainTry)
             {
                 nextTerrainTry = DateTime.UtcNow.AddSeconds(3);
@@ -361,7 +372,7 @@ internal sealed class PlannerWindow : Form
             }
 
             bool preparing = Poe2Expedition.IsPreparingGrandExpedition(s.IsLogbook, s.HasEncounter, s.Detonated,
-                s.TotalExplosives, s.RemainingExplosives, s.PlacedExplosives.Count);
+                s.TotalExplosives, s.RemainingExplosives, s.KnownPlacedCount);
             if (preparing)
             {
                 int areaLevel = live.AreaLevel(currentArea);
@@ -415,7 +426,8 @@ internal sealed class PlannerWindow : Form
                 UpdateCorruptionAdvice();
                 UpdateOverlayPrices();
                 if (!monoliths.IsCurrentCellInEditMode) UpdateRows();
-                if (auto.Checked && !manualPause && (stableTicks >= 2 || routeDisplay.NeedsRecalculation || monolithChanged || geometryChanged) && signature != plannedSignature && solving is null &&
+                if (auto.Checked && !manualPause && routeDisplay.AllowsAutomaticRefresh(s.KnownPlacedCount) &&
+                    (stableTicks >= 2 || routeDisplay.NeedsRecalculation || monolithChanged || geometryChanged) && signature != plannedSignature && solving is null &&
                     (!marketEnabled || marketReady || cachedMonoliths.Count == 0 || cachedMonoliths.Values.Any(e => e.Target.PriorityBonus > 0)))
                     StartSearch();
             }
@@ -591,6 +603,7 @@ internal sealed class PlannerWindow : Form
             return;
         }
         CancelSearch();
+        if (force) routeDisplay.Invalidate();
         var cts = new CancellationTokenSource();
         solving = cts;
         var s = snapshot; var t = terrain; var currentSig = signature;
@@ -607,7 +620,7 @@ internal sealed class PlannerWindow : Form
             var allMonoliths = s.Targets.Where(p => p.Kind == Poe2Expedition.TargetKind.Monolith).ToArray();
             var missed = allMonoliths.Where(p => !Covered(p, candidate, s.AutoRadiusGrid)).OrderByDescending(p => p.ValueEx).ToArray();
             result.Text = $"Rota: {candidate.Steps.Count}/{budget} explosivos | score {candidate.TotalScore:F1} | valor possível: {FormatPrice(candidate.TotalMonolithEx)} | fora: {FormatPrice(missed.Sum(p => p.ValueEx))} | avisos: {candidate.TotalWarningsHit} | {candidate.ElapsedMs / 1000:F1}s";
-            routeNeedsReposition = snapshot.PlacedExplosives.Count > 0;
+            routeNeedsReposition = snapshot.KnownPlacedCount > 0;
             if (routeNeedsReposition)
                 result.Text = "ROTA COMPLETA REVISADA: remova e reposicione TODOS os explosivos. " + result.Text;
             var lines = candidate.Steps.Select(p => $"#{p.Index:00}   {p.ScoreDiff:+0.0;-0.0;0.0}   Cabo {p.TravelDistance:0.#}/{s.AutoRangeGrid:0.#}   Remnants +{p.NewRemnants}   Alvos +{p.NewLoot}   {p.Note}").ToList();

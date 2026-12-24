@@ -68,6 +68,9 @@ public sealed class Poe2Expedition
         bool CounterVerified = true,
         IReadOnlyList<uint>? PlacedExplosiveIds = null)
     {
+        /// <summary>HUD-derived count remains valid when distant charge entities leave the awake list.</summary>
+        public int KnownPlacedCount => CounterVerified && RemainingExplosives >= 0 && RemainingExplosives <= TotalExplosives
+            ? TotalExplosives - RemainingExplosives : PlacedExplosives.Count;
         public static readonly Snapshot None = new(
             false, false, false, NumVec2.Zero, default, 0, 0, 0, 0,
             Poe2.Expedition.BaseRadiusGrid, Poe2.Expedition.BaseRangeGrid,
@@ -232,7 +235,7 @@ public sealed class Poe2Expedition
         // A buried device's minimap completion flag is not reliable before detonation. The priced
         // marker list may come from the previous world tick, so also enforce the correction here.
         var preparingGrandExpedition = IsPreparingGrandExpedition(isLogbook, _hasDetonator, _detonated,
-            total, remaining, placed.Count);
+            total, remaining, counter.Verified ? total-remaining : placed.Count);
         IReadOnlyList<Target> allTargets;
         if (monoliths is { Count: > 0 })
         {

@@ -1,5 +1,12 @@
 # Histórico
 
+## 0.5.4
+
+- Mantém o total confirmado de explosivos durante a colocação; bombas fora da lista de entidades ativas não reduzem o orçamento.
+- Colocar bombas e descobrir novos alvos não troca automaticamente uma rota em execução.
+- Mudanças reais de runas/geometria e o botão Calcular continuam permitindo revisar a rota inteira.
+- Mede alcance observado apenas com a cadeia completa de bombas e preserva o último alcance lido do cliente durante falhas breves.
+
 ## 0.5.3
 
 - Corrige o sumiço da rota ao recalcular por mudança no total, alcance ou raio das bombas.

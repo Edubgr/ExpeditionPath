@@ -293,11 +293,25 @@ using(var cornerLinks=new POE2Radar.Core.Pathfinding.ExpeditionTerrainLinks(new(
 var charges=new ExpeditionExplosiveCounter();
 Check(charges.Observe(15,0)==(15,true) && charges.Observe(12,3)==(15,true),
     "Placing charges does not change the verified total budget");
+Check(charges.Observe(12,1)==(15,true) && charges.Observe(12,0)==(15,true) && charges.Observe(12,0)==(15,true),
+    "Distant placed charges disappearing from the awake list cannot reduce the confirmed budget");
+Check(charges.Observe(11,1)==(15,true) && charges.Observe(10,2)==(15,true) && charges.Observe(9,0)==(15,true),
+    "Successive placements and fluctuating visible charge counts retain the same total");
+Check(charges.Observe(13,1)==(15,true) && charges.Observe(15,0)==(15,true) && charges.Observe(15,0)==(15,true),
+    "Removing charges restores the empty HUD budget without treating partial visibility as a reset");
 Check(charges.Observe(5,0)==(15,false) && charges.Observe(5,0)==(5,true),
-    "Two consistent lower HUD counts reduce the charge budget instead of retaining the historical maximum");
+    "After removing all charges, two consistent lower HUD counts can confirm a changed empty budget");
 Check(charges.Observe(8,0)==(5,false) && charges.Observe(8,0)==(8,true),
     "Increased charge budgets are also accepted after stable reads");
 Check(!charges.Observe(-1,0).Verified,"An unreadable counter cannot approve a new route");
+charges.Reset(); charges.Observe(15,0);
+Check(charges.Observe(15,1)==(15,false) && charges.Observe(14,1)==(15,true),
+    "An entity appearing before the HUD decrement cannot inflate the total or invalidate route geometry");
+Check((snapshot with {TotalExplosives=15,RemainingExplosives=10,CounterVerified=true,PlacedExplosives=Array.Empty<POE2Radar.Core.Game.Vector3>()}).KnownPlacedCount==5,
+    "The HUD preserves the known placed count even when all five charge entities are off screen");
+Check(ExpeditionGeometry.ObserveCompleteRange(new[]{new POE2Radar.Core.Game.Vector3(),new POE2Radar.Core.Game.Vector3 {X=200*Poe2.WorldToGridRatio}},
+    new uint[]{1,5},15,10,true,108)==108,
+    "A partial view of two nonconsecutive bombs cannot inflate the observed link range");
 var terrainTarget = opulent with { Grid=new Vec(28,10),RuneWeight=1,RuneSlots=3 };
 var terrainSnapshot = snapshot with {DetonatorGrid=new Vec(10,10),Targets=new[]{terrainTarget},TotalExplosives=2,RemainingExplosives=2};
 var terrainConfig = new ExpeditionPlanner.Config {MonolithBaseScore=10,SearchThreads=1,HighValueFirstSeeds=1,MaxSearchSeconds=1};
@@ -329,6 +343,11 @@ var replacementPlan = terrainPlan with { TotalScore = terrainPlan.TotalScore + 1
 displayState.Replace(replacementPlan);
 Check(ReferenceEquals(displayState.Plan,replacementPlan) && !displayState.NeedsRecalculation,
     "A completed search atomically replaces the single preview with the new actionable route");
+Check(!displayState.AllowsAutomaticRefresh(1) && !displayState.AllowsAutomaticRefresh(5) && displayState.AllowsAutomaticRefresh(0),
+    "New loot or price observations cannot automatically replace a route once charge placement has begun");
+displayState.Invalidate();
+Check(displayState.AllowsAutomaticRefresh(5),
+    "Actual corruption, geometry changes or an explicit recalculation can still replace the full route while charges are placed");
 displayState.Clear();
 Check(displayState.Plan is null && !displayState.NeedsRecalculation,
     "Explicit clear, detonation and area reset still remove the route and preview");

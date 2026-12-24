@@ -2,6 +2,13 @@ namespace POE2Radar.Core.Game;
 
 public static class ExpeditionGeometry
 {
+    public static float ObserveCompleteRange(IReadOnlyList<Vector3> placed, IReadOnlyList<uint>? ids,
+        int total, int remaining, bool verified, float previous)
+    {
+        if (!verified || remaining < 0 || remaining > total || placed.Count != total - remaining) return previous;
+        return ObserveOrderedRange(placed, ids, previous);
+    }
+
     public static float ObserveOrderedRange(IReadOnlyList<Vector3> placed, IReadOnlyList<uint>? ids, float previous)
     {
         if (ids is null || ids.Count != placed.Count || ids.Any(id => id == 0) || ids.Distinct().Count() != ids.Count)

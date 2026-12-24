@@ -214,3 +214,12 @@ ROTA DURANTE RECÁLCULO V0.5.3
 - A nova rota substitui a prévia de uma vez quando estiver pronta.
 - Rotas invalidadas têm recálculo prioritário, sem aguardar que a descoberta de alvos se estabilize.
 - Limpar rota, detonar e sair da área continuam removendo a rota imediatamente.
+
+COLOCAÇÃO SEM RECÁLCULOS INDEVIDOS V0.5.4
+- O total confirmado não diminui quando bombas colocadas deixam de aparecer na lista de entidades ativas.
+- A quantidade já colocada passa a ser obtida por total menos restantes do HUD.
+- Colocar/remover bombas normalmente não muda a geometria nem dispara outra busca.
+- Enquanto houver bombas colocadas, novos alvos ou preços não substituem automaticamente uma rota existente.
+- Alterações reais de runas/geometria ou o botão Calcular continuam revisando a rota inteira com os avisos de prévia e reposicionamento.
+- O alcance observado só é medido quando todas as bombas colocadas estão presentes na leitura; pares incompletos não aumentam o alcance.
+- Mudanças do orçamento são confirmadas com a área sem bombas colocadas. Se alterar o total após começar a colocação, recolha as bombas e reconecte para reconfirmar o orçamento reduzido.
