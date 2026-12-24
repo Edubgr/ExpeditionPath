@@ -1,5 +1,13 @@
 # Histórico
 
+## 0.5.2
+
+- Falhas transitórias na leitura da área não apagam mais a rota calculada.
+- Falha de leitura do mapa não é interpretada como fechamento do mapa.
+- Mantém o último quadro por até 500 ms e recupera a exibição na próxima leitura válida.
+- Restaura periodicamente a posição dos overlays sobre o jogo sem ativar suas janelas.
+- Leitura incompleta da runa não é tratada como mudança confirmada do monólito.
+
 ## 0.5.1
 
 - Consulta e download automático de novos releases estáveis do GitHub.

@@ -549,7 +549,7 @@ public sealed partial class Poe2Live
         if (rowPtr == 0) return new MonolithState(true, holes, -1, -1, true, collected); // actual null anchor
         if (rowPtr < 0x10000 || rowPtr >= 0x7FFFFFFFFFFF ||
             !_reader.TryReadStruct<int>(station + Poe2.RuneStation.AnchorPos, out var pos) || pos < 0 || pos >= holes)
-            return new MonolithState(true, holes, -1, -1, false, collected);
+            return fail; // A partial read must not invalidate a previously known route as a corruption.
 
         var idx = -1;
         var namePtr = Ptr(rowPtr + Poe2.RuneStation.RowNamePtr);
@@ -572,7 +572,7 @@ public sealed partial class Poe2Live
                     idx = (int)(delta / stride);
             }
         }
-        return new MonolithState(true, holes, idx, pos, false, collected);
+        return idx < 0 ? fail : new MonolithState(true, holes, idx, pos, false, collected);
     }
 
     private Rarity ReadRarity(nint entity)
@@ -1105,6 +1105,7 @@ public sealed partial class Poe2Live
     private readonly HashSet<nint> _everHidden = new();  // elements observed with visible-bit clear
     private readonly HashSet<nint> _everVisible = new(); // elements observed with visible-bit set
     private nint _mapCacheKey = -1;
+    private readonly OverlayFrameLifetime _mapElementsLifetime = new(250);
 
     public const string SupplyChestMetadata = "Metadata/Chests/Conquerors/SuppliesChest";
     public const string SupplyChestDirectoryMetadata = "Metadata/Chests/Conquerors/Supplies/Chest";
@@ -1227,11 +1228,18 @@ public sealed partial class Poe2Live
         }
         if (!any)
         {
-            _mapEls.Clear();
-            _everHidden.Clear();
-            _everVisible.Clear();
+            // A transient read failure must not erase which element toggles the full map.
+            // Retry cached pointers for 250 ms before treating them as stale.
+            if (_mapEls.Count > 0 && !_mapElementsLifetime.CanRetain(Environment.TickCount64))
+            {
+                _mapEls.Clear();
+                _everHidden.Clear();
+                _everVisible.Clear();
+                _retryMapRootsAt = 0;
+            }
             return default;
         }
+        _mapElementsLifetime.Confirm(Environment.TickCount64);
 
         // No toggle observed yet this area: the open minimap lights up one element beyond the
         // always-on baseline, so >=2 visible ≈ open. Superseded as soon as a real toggle is seen.
@@ -1244,6 +1252,7 @@ public sealed partial class Poe2Live
         if (areaInstance != _mapCacheKey)
         {
             _mapCacheKey = areaInstance;
+            _mapElementsLifetime.Reset();
             _mapEls.Clear();
             _everHidden.Clear();
             _everVisible.Clear();
@@ -1311,11 +1320,13 @@ public sealed partial class Poe2Live
     {
         visible = false; shiftX = shiftY = zoom = 0;
         if (!_reader.TryReadStruct<float>(el + Poe2.MapUiElement.DefaultShift + 4, out var dsy) || dsy != -20f) return false;
-        _reader.TryReadStruct<float>(el + Poe2.MapUiElement.Shift, out shiftX);
-        _reader.TryReadStruct<float>(el + Poe2.MapUiElement.Shift + 4, out shiftY);
+        if (!_reader.TryReadStruct<float>(el + Poe2.MapUiElement.Shift, out shiftX) ||
+            !_reader.TryReadStruct<float>(el + Poe2.MapUiElement.Shift + 4, out shiftY) ||
+            !float.IsFinite(shiftX) || !float.IsFinite(shiftY)) return false;
         if (!_reader.TryReadStruct<float>(el + Poe2.MapUiElement.Zoom, out zoom)
             || !float.IsFinite(zoom) || zoom is <= 0.05f or >= 8f) return false;
-        visible = IsVisible(el);
+        if (!_reader.TryReadStruct<uint>(el + Poe2.UiElement.Flags, out var flags)) return false;
+        visible = (flags & (1u << Poe2.UiElement.FlagVisibleBit)) != 0;
         return true;
     }
 

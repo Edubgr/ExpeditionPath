@@ -198,3 +198,11 @@ ATUALIZAÇÕES AUTOMÁTICAS V0.5.1
 - É necessário executar em pasta com permissão de escrita. Falhas de rede não impedem usar a versão atual.
 - Versões anteriores à v0.5.1 precisam ser substituídas manualmente uma vez.
 - O slot dourado continua com confirmação manual; esta versão não adiciona leitura automática da marca.
+
+RECUPERAÇÃO DO OVERLAY V0.5.2
+- Falhas breves de leitura da área preservam a rota, em vez de apagá-la.
+- Leituras inválidas do mapa não são tratadas como mapa fechado.
+- O último quadro pode ser mantido por até 500 ms; falhas prolongadas ocultam o desenho até a leitura se recuperar.
+- Ao perder foco, mudar de área ou detonar, o overlay continua sendo ocultado imediatamente.
+- A posição das janelas sobre o jogo é restaurada sem roubar foco.
+- Novos motivos de ocultação/recuperação são registrados em LOCALAPPDATA\ExpeditionPather\diagnostico.log.

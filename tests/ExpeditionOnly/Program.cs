@@ -306,4 +306,15 @@ Check(terrainPlan.Steps.Count<=2 && terrainPlan.Steps.Any(p=>Vec.DistanceSquared
     terrainPlan.Steps.All(p=>p.TravelDistance<=25 && p.LinkPath?.Count>=2),
     "The full planner allocates enough charges for a legal terrain detour within the live budget");
 Check(terrainPlan.Steps.Any(p=>p.LinkPath?.Count>2),"The route exposes its terrain detour for both overlays");
+var overlayLifetime = new OverlayFrameLifetime();
+Check(!overlayLifetime.CanRetain(0),"No cached frame is displayed before a successful overlay draw");
+overlayLifetime.Confirm(1000);
+Check(overlayLifetime.CanRetain(1200) && overlayLifetime.CanRetain(1500),
+    "Transient game, map or camera read failures preserve a recently drawn frame for at most 500 ms");
+Check(!overlayLifetime.CanRetain(1501) && !overlayLifetime.CanRetain(1800),
+    "Repeated failed reads cannot renew stale overlay coordinates");
+overlayLifetime.Confirm(2000);
+Check(overlayLifetime.CanRetain(2100),"A valid frame automatically restores continuity after a prolonged read outage");
+overlayLifetime.Reset();
+Check(!overlayLifetime.CanRetain(2101),"Losing game focus or confirming another area clears retained frames immediately");
 Console.WriteLine("Todos os testes passaram.");

@@ -40,8 +40,8 @@ internal sealed class PlannerWindow : Form
     readonly System.Windows.Forms.Timer drawTimer = new() { Interval = 16 };
     readonly MapVisibilityStabilizer mapVisibility = new();
     long nextCombinationRead;
-    long lastWorldFrameAt;
-    Poe2Live.MapUi? lastMapProjection;
+    readonly OverlayFrameLifetime routeFrame = new();
+    long nextOverlayRaise;
     readonly RouteOverlay overlay = new();
     readonly CombinationOverlay combinationOverlay = new();
     readonly WorldRouteOverlay worldOverlay = new();
@@ -280,8 +280,7 @@ internal sealed class PlannerWindow : Form
         rangeFromClient = false;
         mapVisibility.Reset();
         nextCombinationRead = 0;
-        lastWorldFrameAt = 0;
-        lastMapProjection = null;
+        routeFrame.Reset(); nextOverlayRaise = 0;
         corruptionAdvice.Clear();
         monoliths.Rows.Clear(); overlay.Hide(); details.Clear();
         combinationOverlay.Hide();
@@ -295,19 +294,25 @@ internal sealed class PlannerWindow : Form
         {
             if (!live.TryResolve(out var ingame, out var currentArea, out var player))
             {
-                if (area != 0) ResetArea();
-                status.Text = "Aguardando área carregada."; return;
+                // Preserve the plan until a different, successfully read area is confirmed.
+                status.Text = "Leitura temporariamente indisponível; aguardando a área sem apagar a rota."; return;
             }
             var code = live.AreaCode(currentArea);
+            var currentHash = live.AreaHash(currentArea);
+            if (string.IsNullOrWhiteSpace(code) || currentHash == 0)
+            {
+                status.Text = "Identidade da área temporariamente indisponível; mantendo a rota.";
+                return;
+            }
             if (!code.StartsWith("ExpeditionLogBook_", StringComparison.OrdinalIgnoreCase))
             {
                 if (area != 0) ResetArea();
                 status.Text = "Conectado — fora da Grand Expedition (leitura de entidades pausada).";
                 return;
             }
-            var currentHash = live.AreaHash(currentArea);
             if (currentArea != area || currentHash != hash)
             {
+                AppDiagnostics.Write("area-change", $"{area:X}/{hash} -> {currentArea:X}/{currentHash}; {code}");
                 ResetArea(); area = currentArea; hash = currentHash;
                 rangeStoreKey = $"{process!.ProcessId}:{hash}:{code}";
                 observedPlacementRange = ObservedRangeStore.Load(rangeStoreKey);
@@ -625,27 +630,37 @@ internal sealed class PlannerWindow : Form
         bool drawRoute = route is not null && route.Steps.Count > 0;
         bool drawPrices = showMapPrices.Checked && priceMarkers.Length > 0;
         if (closing || process is null || live is null)
-        { overlay.Hide(); combinationOverlay.Hide(); worldOverlay.Hide(); return; }
+        { HideRouteOverlays(); combinationOverlay.Hide(); return; }
         try
         {
-            if (!WindowNative.ForegroundClient(process.ProcessId, out var rect) ||
-                !live.TryResolve(out var ingame, out var currentArea, out var player))
-            { overlay.Hide(); combinationOverlay.Hide(); worldOverlay.Hide(); nextCombinationRead = 0; return; }
+            if (!WindowNative.ForegroundClient(process.ProcessId, out var rect))
+            { HideRouteOverlays("jogo sem foco"); combinationOverlay.Hide(); nextCombinationRead = 0; return; }
             long now = Environment.TickCount64;
+            if (!live.TryResolve(out var ingame, out var currentArea, out var player))
+            { RetainRouteFrame(now, "estado do jogo indisponível"); combinationOverlay.Hide(); return; }
+            if (now >= nextOverlayRaise)
+            {
+                nextOverlayRaise = now + 1000;
+                foreach (var window in new Form[] { overlay, worldOverlay, combinationOverlay })
+                    WindowNative.EnsureTopmost(window);
+            }
             if (now >= nextCombinationRead)
             {
                 nextCombinationRead = now + 200;
                 try { DrawCombination(ingame, currentArea, rect); }
                 catch (Exception ex) { combinationOverlay.Hide(); combinationStatus.Text = "Combinações: " + ex.Message; }
             }
-            if ((!drawRoute && !drawPrices) || !snapshot.HasEncounter || snapshot.Detonated ||
-                area != currentArea ||
-                live.AreaHash(currentArea) != hash || live.PlayerGrid(player) is not { } p)
-            { overlay.Hide(); worldOverlay.Hide(); return; }
+            if ((!drawRoute && !drawPrices) || !snapshot.HasEncounter || snapshot.Detonated || area != currentArea)
+            { HideRouteOverlays("sem rota/alvos ativos, detonação ou troca de área"); return; }
+            uint currentHash = live.AreaHash(currentArea);
+            if (currentHash == 0) { RetainRouteFrame(now, "identidade da área indisponível"); return; }
+            if (currentHash != hash) { HideRouteOverlays("outra instância da área"); return; }
+            if (live.PlayerGrid(player) is not { } p || !float.IsFinite(p.X) || !float.IsFinite(p.Y))
+            { RetainRouteFrame(now, "posição do jogador indisponível"); return; }
             var map = live.ReadMap(ingame, currentArea);
+            if (!float.IsFinite(map.Zoom) || map.Zoom <= 0 || !float.IsFinite(map.ShiftX) || !float.IsFinite(map.ShiftY))
+            { RetainRouteFrame(now, "leitura do mapa indisponível"); return; }
             bool mapOpen = mapVisibility.Update(map.IsVisible, now);
-            if (float.IsFinite(map.Zoom) && map.Zoom > 0) lastMapProjection = map;
-            else if (lastMapProjection is { } previousProjection) map = previousProjection;
             map = map with { IsVisible = mapOpen };
             worldStatus.Text = "";
             if (showWorldRoute.Checked && drawRoute && !map.IsVisible && runeforge?.PanelOpen != true)
@@ -657,13 +672,12 @@ internal sealed class PlannerWindow : Form
                     playerScreen.X >= 0 && playerScreen.X <= rect.Width && playerScreen.Y >= 0 && playerScreen.Y <= rect.Height)
                 {
                     AppDiagnostics.Write("overlay", "world");
-                    lastWorldFrameAt = now;
+                    routeFrame.Confirm(now);
                     if (worldOverlay.Bounds != rect) worldOverlay.Bounds = rect;
                     worldOverlay.SetRoute(route!, snapshot.DetonatorWorld, snapshot.AutoRadiusGrid, camera, routeNeedsReposition);
-                    if (!worldOverlay.Visible) { worldOverlay.Show(); worldOverlay.Update(); }
+                    if (!worldOverlay.Visible) { worldOverlay.Show(); WindowNative.EnsureTopmost(worldOverlay); worldOverlay.Update(); }
                 }
-                else if (now - lastWorldFrameAt > 100)
-                { worldOverlay.Hide(); worldStatus.Text = "Câmera indisponível para a rota no cenário."; }
+                else RetainRouteFrame(now, "câmera indisponível");
             }
             else if (!map.IsVisible) worldOverlay.Hide();
             if (!map.IsVisible || !float.IsFinite(map.Zoom) || map.Zoom <= 0 ||
@@ -673,16 +687,30 @@ internal sealed class PlannerWindow : Form
             overlay.SetRoute(route, snapshot.DetonatorGrid, snapshot.AutoRadiusGrid, p, map,
                 (float)offsetX.Value, (float)offsetY.Value, (float)scale.Value / 100f,
                 showMapPrices.Checked ? priceMarkers : Array.Empty<OverlayPriceMarker>());
-            if (!overlay.Visible) { overlay.Show(); overlay.Update(); }
+            if (!overlay.Visible) { overlay.Show(); WindowNative.EnsureTopmost(overlay); overlay.Update(); }
             worldOverlay.Hide();
             overlay.Invalidate();
+            routeFrame.Confirm(now);
         }
         catch (Exception ex)
         {
-            overlay.Hide(); combinationOverlay.Hide(); worldOverlay.Hide();
+            RetainRouteFrame(Environment.TickCount64, "falha temporária ao desenhar"); combinationOverlay.Hide();
             worldStatus.Text = "Erro no overlay: " + ex.Message;
             AppDiagnostics.Write("overlay-error", ex.ToString());
         }
+    }
+
+    void HideRouteOverlays(string reason = "desconectado")
+    {
+        routeFrame.Reset(); overlay.Hide(); worldOverlay.Hide();
+        AppDiagnostics.Write("overlay-hidden", reason);
+    }
+
+    void RetainRouteFrame(long now, string reason)
+    {
+        if (!routeFrame.CanRetain(now)) { overlay.Hide(); worldOverlay.Hide(); }
+        worldStatus.Text = "Recuperando overlay: " + reason;
+        AppDiagnostics.Write("overlay-recovery", reason);
     }
 
     void DrawCombination(nint ingame, nint currentArea, Rectangle rect)
@@ -891,6 +919,13 @@ internal static class WindowNative
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] static extern bool GetClientRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] static extern bool ClientToScreen(nint hwnd, ref Pos point);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    public static void EnsureTopmost(Form window)
+    {
+        if (!window.IsDisposed && window.IsHandleCreated && window.Visible)
+            SetWindowPos(window.Handle, new nint(-1), 0, 0, 0, 0, 0x0013); // NOSIZE | NOMOVE | NOACTIVATE
+    }
 
     public static bool ForegroundClient(int pid, out Rectangle result)
     {
