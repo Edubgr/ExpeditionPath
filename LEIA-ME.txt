@@ -206,3 +206,11 @@ RECUPERAÇÃO DO OVERLAY V0.5.2
 - Ao perder foco, mudar de área ou detonar, o overlay continua sendo ocultado imediatamente.
 - A posição das janelas sobre o jogo é restaurada sem roubar foco.
 - Novos motivos de ocultação/recuperação são registrados em LOCALAPPDATA\ExpeditionPather\diagnostico.log.
+
+ROTA DURANTE RECÁLCULO V0.5.3
+- Corrige o desaparecimento durante recálculos causados por mudanças na geometria ou nas runas.
+- Enquanto recalcula, mantém uma única prévia cinza tracejada da rota anterior, no mapa e no cenário.
+- A prévia é acompanhada do aviso de aguardar o recálculo; não use essas posições para colocar bombas.
+- A nova rota substitui a prévia de uma vez quando estiver pronta.
+- Rotas invalidadas têm recálculo prioritário, sem aguardar que a descoberta de alvos se estabilize.
+- Limpar rota, detonar e sair da área continuam removendo a rota imediatamente.

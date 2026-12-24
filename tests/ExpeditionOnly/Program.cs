@@ -317,4 +317,19 @@ overlayLifetime.Confirm(2000);
 Check(overlayLifetime.CanRetain(2100),"A valid frame automatically restores continuity after a prolonged read outage");
 overlayLifetime.Reset();
 Check(!overlayLifetime.CanRetain(2101),"Losing game focus or confirming another area clears retained frames immediately");
+var displayState = new RouteDisplayState();
+displayState.Replace(terrainPlan);
+displayState.Invalidate();
+Check(ReferenceEquals(displayState.Plan,terrainPlan) && displayState.NeedsRecalculation,
+    "Geometry or rune changes retain the drawn plan as an explicitly stale preview throughout recalculation");
+displayState.Invalidate();
+Check(ReferenceEquals(displayState.Plan,terrainPlan) && displayState.NeedsRecalculation,
+    "Further discoveries or canceled recalculations cannot erase the existing preview");
+var replacementPlan = terrainPlan with { TotalScore = terrainPlan.TotalScore + 1 };
+displayState.Replace(replacementPlan);
+Check(ReferenceEquals(displayState.Plan,replacementPlan) && !displayState.NeedsRecalculation,
+    "A completed search atomically replaces the single preview with the new actionable route");
+displayState.Clear();
+Check(displayState.Plan is null && !displayState.NeedsRecalculation,
+    "Explicit clear, detonation and area reset still remove the route and preview");
 Console.WriteLine("Todos os testes passaram.");

@@ -95,7 +95,8 @@ internal sealed class PlannerWindow : Form
     CancellationTokenSource? solving;
     Poe2Expedition.Snapshot snapshot = Poe2Expedition.Snapshot.None;
     Poe2Live.TerrainData? terrain;
-    ExpeditionPlanner.PlanResult? route;
+    readonly RouteDisplayState routeDisplay = new();
+    ExpeditionPlanner.PlanResult? route => routeDisplay.Plan;
     nint area;
     uint hash;
     int stableTicks;
@@ -192,7 +193,7 @@ internal sealed class PlannerWindow : Form
         layout.Controls.Add(details, 0, 6);
         attach.Click += (_, _) => Connect();
         calculate.Click += (_, _) => { manualPause = false; Scan(); StartSearch(force: true); };
-        clear.Click += (_, _) => { manualPause = true; CancelSearch(); route = null; UpdateOverlayPrices(); overlay.Hide(); result.Text = "Rota limpa. Clique Calcular para reativar."; };
+        clear.Click += (_, _) => { manualPause = true; CancelSearch(); routeDisplay.Clear(); UpdateOverlayPrices(); HideRouteOverlays(); result.Text = "Rota limpa. Clique Calcular para reativar."; };
         priceWeight.ValueChanged += (_, _) => InvalidatePlan();
         editWeights.Click += (_, _) =>
         {
@@ -225,15 +226,19 @@ internal sealed class PlannerWindow : Form
         monoliths.Columns.Add(new DataGridViewTextBoxColumn { Name = name, HeaderText = header, ReadOnly = readOnly, FillWeight = weight });
     }
 
-    void InvalidatePlan()
+    void InvalidatePlan() => InvalidatePlan(preservePreview: true);
+
+    void InvalidatePlan(bool preservePreview)
     {
         CancelSearch();
         plannedSignature = "";
         stableTicks = 0;
-        route = null;
+        if (preservePreview) routeDisplay.Invalidate();
+        else routeDisplay.Clear();
         UpdateOverlayPrices();
-        overlay.Hide();
-        worldOverlay.Hide();
+        if (!preservePreview) HideRouteOverlays();
+        if (routeDisplay.NeedsRecalculation)
+            result.Text = "ROTA ANTERIOR EM PRÉVIA: aguarde o recálculo antes de posicionar bombas. Se o cálculo automático estiver desativado, clique Calcular.";
     }
 
     void Connect()
@@ -272,7 +277,7 @@ internal sealed class PlannerWindow : Form
     void ResetArea()
     {
         CancelSearch();
-        area = 0; hash = 0; terrain = null; route = null; stableTicks = 0; nextTerrainTry = DateTime.MinValue;
+        area = 0; hash = 0; terrain = null; routeDisplay.Clear(); stableTicks = 0; nextTerrainTry = DateTime.MinValue;
         signature = ""; plannedSignature = ""; rowSignature = ""; snapshot = Poe2Expedition.Snapshot.None; manualPause = false;
         cachedMonoliths.Clear(); verifiedSlots.Clear(); priceMarkers = []; expedition?.Reset();
         routeNeedsReposition = false;
@@ -335,11 +340,12 @@ internal sealed class PlannerWindow : Form
             else s = s with { AutoRangeGrid = Math.Max(s.AutoRangeGrid, observedPlacementRange) };
             bool geometryChanged = snapshot.HasEncounter &&
                 (snapshot.AutoRangeGrid != s.AutoRangeGrid || snapshot.AutoRadiusGrid != s.AutoRadiusGrid || snapshot.TotalExplosives != s.TotalExplosives);
+            string geometryChange = $"bombas {snapshot.TotalExplosives}->{s.TotalExplosives}; alcance {snapshot.AutoRangeGrid:0.##}->{s.AutoRangeGrid:0.##}; raio {snapshot.AutoRadiusGrid:0.##}->{s.AutoRadiusGrid:0.##}; contador={s.CounterVerified}";
             snapshot = s;
             if (s.PlacedExplosives.Count == 0) routeNeedsReposition = false;
             if (!s.HasEncounter || s.Detonated)
             {
-                if (route is not null || solving is not null) InvalidatePlan();
+                if (route is not null || solving is not null) InvalidatePlan(preservePreview: false);
                 status.Text = s.Detonated ? "Expedição detonada." : "Aguardando detonador.";
                 return;
             }
@@ -398,8 +404,9 @@ internal sealed class PlannerWindow : Form
                     signature = nextSig; stableTicks = 0;
                     if (monolithChanged || geometryChanged)
                     {
-                        AppDiagnostics.Write("route-invalidation", $"monolithChanged={monolithChanged}; geometryChanged={geometryChanged}");
-                        CancelSearch(); route = null; overlay.Hide(); worldOverlay.Hide();
+                        AppDiagnostics.Write("route-invalidation", $"monolithChanged={monolithChanged}; geometryChanged={geometryChanged}; {geometryChange}");
+                        CancelSearch(); routeDisplay.Invalidate();
+                        result.Text = "ROTA EM RECÁLCULO: prévia da rota anterior; aguarde antes de posicionar bombas.";
                         plannedSignature = "";
                     }
                 }
@@ -408,7 +415,7 @@ internal sealed class PlannerWindow : Form
                 UpdateCorruptionAdvice();
                 UpdateOverlayPrices();
                 if (!monoliths.IsCurrentCellInEditMode) UpdateRows();
-                if (auto.Checked && !manualPause && stableTicks >= 2 && signature != plannedSignature && solving is null &&
+                if (auto.Checked && !manualPause && (stableTicks >= 2 || routeDisplay.NeedsRecalculation || monolithChanged || geometryChanged) && signature != plannedSignature && solving is null &&
                     (!marketEnabled || marketReady || cachedMonoliths.Count == 0 || cachedMonoliths.Values.Any(e => e.Target.PriorityBonus > 0)))
                     StartSearch();
             }
@@ -594,7 +601,7 @@ internal sealed class PlannerWindow : Form
         {
             var candidate = await Task.Run(() => ExpeditionPlanner.SolveAsync(s, t, config, explosivesOverride: budget, ct: cts.Token));
             if (closing || cts.IsCancellationRequested || !ReferenceEquals(solving, cts)) return;
-            route = candidate;
+            routeDisplay.Replace(candidate);
             AppDiagnostics.Write("route", $"steps={candidate.Steps.Count}; score={candidate.TotalScore:0.##}; range={s.AutoRangeGrid:0.##}");
             plannedSignature = currentSig;
             var allMonoliths = s.Targets.Where(p => p.Kind == Poe2Expedition.TargetKind.Monolith).ToArray();
@@ -614,7 +621,7 @@ internal sealed class PlannerWindow : Form
             if (!monoliths.IsCurrentCellInEditMode) UpdateRows();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!closing) result.Text = "Erro no cálculo: " + ex.Message; plannedSignature = currentSig; }
+        catch (Exception ex) { if (!closing) result.Text = "Erro no cálculo: " + ex.Message + (routeDisplay.NeedsRecalculation ? " — prévia da rota anterior; clique Calcular para tentar novamente." : ""); plannedSignature = currentSig; }
         finally { if (ReferenceEquals(solving, cts)) solving = null; cts.Dispose(); }
     }
 
@@ -674,19 +681,24 @@ internal sealed class PlannerWindow : Form
                     AppDiagnostics.Write("overlay", "world");
                     routeFrame.Confirm(now);
                     if (worldOverlay.Bounds != rect) worldOverlay.Bounds = rect;
-                    worldOverlay.SetRoute(route!, snapshot.DetonatorWorld, snapshot.AutoRadiusGrid, camera, routeNeedsReposition);
+                    worldOverlay.SetRoute(route!, snapshot.DetonatorWorld, snapshot.AutoRadiusGrid, camera, routeNeedsReposition, routeDisplay.NeedsRecalculation);
                     if (!worldOverlay.Visible) { worldOverlay.Show(); WindowNative.EnsureTopmost(worldOverlay); worldOverlay.Update(); }
                 }
                 else RetainRouteFrame(now, "câmera indisponível");
             }
-            else if (!map.IsVisible) worldOverlay.Hide();
+            else if (!map.IsVisible)
+            {
+                worldOverlay.Hide();
+                AppDiagnostics.Write("world-overlay-hidden", !showWorldRoute.Checked ? "rota no cenário desativada"
+                    : !drawRoute ? "nenhuma rota disponível" : "painel de combinações aberto");
+            }
             if (!map.IsVisible || !float.IsFinite(map.Zoom) || map.Zoom <= 0 ||
                 !float.IsFinite(p.X) || !float.IsFinite(p.Y)) { overlay.Hide(); return; }
             if (overlay.Bounds != rect) overlay.Bounds = rect;
             AppDiagnostics.Write("overlay", "map");
             overlay.SetRoute(route, snapshot.DetonatorGrid, snapshot.AutoRadiusGrid, p, map,
                 (float)offsetX.Value, (float)offsetY.Value, (float)scale.Value / 100f,
-                showMapPrices.Checked ? priceMarkers : Array.Empty<OverlayPriceMarker>());
+                showMapPrices.Checked ? priceMarkers : Array.Empty<OverlayPriceMarker>(), routeDisplay.NeedsRecalculation, routeNeedsReposition);
             if (!overlay.Visible) { overlay.Show(); WindowNative.EnsureTopmost(overlay); overlay.Update(); }
             worldOverlay.Hide();
             overlay.Invalidate();
@@ -809,6 +821,7 @@ internal sealed class RouteOverlay : Form
     IReadOnlyList<OverlayPriceMarker> prices = Array.Empty<OverlayPriceMarker>();
     Vec start, player;
     float radius, x, y, zoom;
+    bool preview, reposition;
 
     public RouteOverlay()
     {
@@ -825,8 +838,9 @@ internal sealed class RouteOverlay : Form
     }
 
     public void SetRoute(ExpeditionPlanner.PlanResult? plan, Vec start, float radius, Vec player, Poe2Live.MapUi map,
-        float offsetX, float offsetY, float scale, IReadOnlyList<OverlayPriceMarker> markers)
+        float offsetX, float offsetY, float scale, IReadOnlyList<OverlayPriceMarker> markers, bool isPreview, bool requiresReposition)
     {
+        preview = isPreview; reposition = requiresReposition;
         prices = markers;
         route = plan; this.start = start; this.radius = radius; this.player = player;
         x = ClientSize.Width * 0.5f + map.ShiftX + offsetX;
@@ -846,12 +860,20 @@ internal sealed class RouteOverlay : Form
         base.OnPaint(e);
         if (route is null && prices.Count == 0) return;
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var pathPen = new Pen(Color.OrangeRed, 2);
-        using var circlePen = new Pen(Color.MediumOrchid, 2);
+        using var pathPen = new Pen(preview ? Color.Gray : Color.OrangeRed, 2) { DashStyle = preview ? DashStyle.Dash : DashStyle.Solid };
+        using var circlePen = new Pen(preview ? Color.Gray : Color.MediumOrchid, 2);
         using var warningPen = new Pen(Color.Red, 3);
         using var textBrush = new SolidBrush(Color.White);
         using var backing = new SolidBrush(Color.FromArgb(30, 25, 25));
         using var labelFont = new Font("Segoe UI", 11, FontStyle.Bold);
+        string notice = OverlayRouteNotice.Text(preview, reposition);
+        if (notice.Length > 0)
+        {
+            var noticeSize = g.MeasureString(notice, labelFont);
+            float noticeX = Math.Max(8, (ClientSize.Width - noticeSize.Width) / 2);
+            g.FillRectangle(backing, noticeX - 5, 80, noticeSize.Width + 10, noticeSize.Height + 8);
+            g.DrawString(notice, labelFont, textBrush, noticeX, 84);
+        }
         var prev = Project(start);
         foreach (var step in route?.Steps ?? Array.Empty<ExpeditionPlanner.PlannedStep>())
         {
@@ -868,7 +890,7 @@ internal sealed class RouteOverlay : Form
             }
             else g.DrawLine(pathPen, prev, center);
             g.DrawPolygon(circlePen, points);
-            string n = step.Index.ToString();
+            string n = preview ? "Prévia " + step.Index : step.Index.ToString();
             var size = g.MeasureString(n, labelFont);
             g.FillRectangle(backing, center.X - size.Width / 2, center.Y - size.Height / 2, size.Width, size.Height);
             g.DrawString(n, labelFont, textBrush, center.X - size.Width / 2, center.Y - size.Height / 2);

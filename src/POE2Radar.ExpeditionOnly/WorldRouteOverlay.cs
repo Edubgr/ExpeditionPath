@@ -10,6 +10,7 @@ internal sealed class WorldRouteOverlay : Form
     POE2Radar.Core.Game.Vector3 start;
     float radius;
     bool reposition;
+    bool preview;
 
     public WorldRouteOverlay()
     {
@@ -28,13 +29,14 @@ internal sealed class WorldRouteOverlay : Form
         get { var cp = base.CreateParams; cp.ExStyle |= 0x20 | 0x08000000; return cp; }
     }
 
-    public void SetRoute(ExpeditionPlanner.PlanResult plan, POE2Radar.Core.Game.Vector3 detonator, float radiusGrid, float[] matrix, bool requiresReposition)
+    public void SetRoute(ExpeditionPlanner.PlanResult plan, POE2Radar.Core.Game.Vector3 detonator, float radiusGrid, float[] matrix, bool requiresReposition, bool isPreview)
     {
         route = plan;
         start = detonator;
         radius = radiusGrid * Poe2.WorldToGridRatio;
         matrix.CopyTo(camera, 0);
         reposition = requiresReposition;
+        preview = isPreview;
         Invalidate();
     }
 
@@ -52,15 +54,15 @@ internal sealed class WorldRouteOverlay : Form
         if (route is null) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var pathPen = new Pen(Color.OrangeRed, 2);
-        using var circlePen = new Pen(Color.MediumOrchid, 2);
-        using var centerPen = new Pen(Color.LightGreen, 2);
+        using var pathPen = new Pen(preview ? Color.Gray : Color.OrangeRed, 2) { DashStyle = preview ? DashStyle.Dash : DashStyle.Solid };
+        using var circlePen = new Pen(preview ? Color.Gray : Color.MediumOrchid, 2);
+        using var centerPen = new Pen(preview ? Color.Gray : Color.LightGreen, 2);
         using var backing = new SolidBrush(Color.FromArgb(25, 25, 25));
         using var ink = new SolidBrush(Color.White);
         using var font = new Font("Segoe UI", 12, FontStyle.Bold);
-        if (reposition)
+        string warning = OverlayRouteNotice.Text(preview, reposition);
+        if (warning.Length > 0)
         {
-            const string warning = "ROTA REVISADA: remova e reposicione todos os explosivos.";
             var size = g.MeasureString(warning, font);
             float x = Math.Max(8, (ClientSize.Width - size.Width) / 2);
             g.FillRectangle(backing, x - 6, 80, size.Width + 12, size.Height + 8);
@@ -101,7 +103,7 @@ internal sealed class WorldRouteOverlay : Form
             g.DrawEllipse(centerPen, center.X - 8, center.Y - 8, 16, 16);
             g.DrawLine(centerPen, center.X - 13, center.Y, center.X + 13, center.Y);
             g.DrawLine(centerPen, center.X, center.Y - 13, center.X, center.Y + 13);
-            string label = "Bomba " + step.Index;
+            string label = (preview ? "Prévia " : "Bomba ") + step.Index;
             var size = g.MeasureString(label, font);
             g.FillRectangle(backing, center.X - size.Width / 2 - 3, center.Y - size.Height - 16, size.Width + 6, size.Height + 2);
             g.DrawString(label, font, ink, center.X - size.Width / 2, center.Y - size.Height - 15);

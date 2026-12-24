@@ -1,5 +1,12 @@
 # Histórico
 
+## 0.5.3
+
+- Corrige o sumiço da rota ao recalcular por mudança no total, alcance ou raio das bombas.
+- Mantém uma única prévia cinza tracejada, com aviso para aguardar, até a rota nova ficar pronta.
+- Recálculos de rotas invalidadas não aguardam a estabilização da descoberta de novos alvos.
+- O diagnóstico informa os valores de geometria antes/depois da invalidação.
+
 ## 0.5.2
 
 - Falhas transitórias na leitura da área não apagam mais a rota calculada.
