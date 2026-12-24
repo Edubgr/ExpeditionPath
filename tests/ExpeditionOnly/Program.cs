@@ -515,3 +515,26 @@ Check(ExpeditionSpecialReward.Bonus("Rare Unique Item")==0 && ExpeditionSpecialR
     ExpeditionSpecialReward.Bonus("Very Rare Unique Item")==5000 && ExpeditionSpecialReward.SecondaryValue("Very Rare Unique Item")==0,
     "Rare Unique, Unique Belt and five random currency remain low-value opportunities; Very Rare Unique alone has super priority");
 Console.WriteLine("Todos os testes passaram.");
+
+Check(Poe2Expedition.CurrencyTierFromIcon("RewardChestCurrency")==Poe2Expedition.CurrencyChestTier.Normal &&
+    Poe2Expedition.CurrencyTierFromIcon("RewardChestCurrencyRare")==Poe2Expedition.CurrencyChestTier.Gold &&
+    Poe2Expedition.CurrencyTierFromIcon("RewardChestGenericRare")==Poe2Expedition.CurrencyChestTier.Unknown &&
+    Poe2Expedition.CurrencyTierFromIcon(null)==Poe2Expedition.CurrencyChestTier.Unknown,
+    "Currency quality uses exact icon IDs, rejects unrelated gold chests, and preserves unknown reads");
+var goldConfig=new ExpeditionPlanner.Config {ChestCurrencyWeight=1,GoldCurrencyChestMultiplier=3,CurrencyTailMultiplier=1,ExplosiveCost=0};
+var normalCurrency=chestNear with {ChestTier=Poe2Expedition.CurrencyChestTier.Normal};
+var goldCurrency=normalCurrency with {ChestTier=Poe2Expedition.CurrencyChestTier.Gold};
+var unknownCurrency=normalCurrency with {ChestTier=Poe2Expedition.CurrencyChestTier.Unknown};
+double ChestScore(Poe2Expedition.Target target,ExpeditionPlanner.Config config) => ExpeditionPlanner.Evaluate(
+    onlyChest with {Targets=new[]{target}},null,config,new[]{b},radiusOverride:12,rangeOverride:90).TotalScore;
+Check(Math.Abs(ChestScore(goldCurrency,goldConfig)-3*ChestScore(normalCurrency,goldConfig))<.000001 &&
+    ChestScore(unknownCurrency,goldConfig)==ChestScore(normalCurrency,goldConfig),
+    "Gold currency has three times the configured priority; unknown quality never invents a gold bonus");
+Check(ChestScore(goldCurrency,new ExpeditionPlanner.Config {ChestCurrencyWeight=1,GoldCurrencyChestMultiplier=3,CurrencyTailMultiplier=3,ExplosiveCost=0})==3*ChestScore(goldCurrency,goldConfig),
+    "Gold priority composes with currency tail weighting without changing normal chest scores");
+var goldStep=ExpeditionPlanner.Evaluate(onlyChest with {Targets=new[]{goldCurrency}},null,goldConfig,new[]{b},radiusOverride:12,rangeOverride:90);
+Check(goldStep.Steps[0].Note.Contains("dourados"),"Route details distinguish golden currency chests");
+var oldWeightProfile=System.Text.Json.JsonSerializer.Deserialize<ExpeditionWeightProfile>("{\"CurrencyChest\":2}")!;
+Check(oldWeightProfile.GoldCurrencyChestMultiplier==3 && oldWeightProfile.CurrencyChest==2 &&
+    oldWeightProfile.ToConfig(new HashSet<string>(),5,0).GoldCurrencyChestMultiplier==3,
+    "Existing profiles keep their base weights and receive the new gold default");

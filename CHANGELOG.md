@@ -1,5 +1,12 @@
 # Histórico
 
+## 0.6.2
+
+- Distingue baús Currency normais e dourados pelo ID do ícone lido do cliente, validado ao vivo; o modelo Animated é igual nos dois tipos.
+- Dourados recebem prioridade adicional de ×3 por padrão, ajustável em Pesos dos alvos, aplicada também aos objetivos de busca.
+- Mantém o peso base em leituras sem qualidade confirmada e preserva perfis antigos.
+- Detalhes da rota informam quantos baús Currency dourados serão cobertos.
+
 ## 0.6.1
 
 - Overlay simplificado mostra a rota inteira no mapa e no cenário; mantém apenas o círculo da próxima bomba.

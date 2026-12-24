@@ -427,7 +427,9 @@ public sealed partial class Poe2Live
                 var expGrid = new System.Numerics.Vector2(expWorld.X / Poe2.WorldToGridRatio, expWorld.Y / Poe2.WorldToGridRatio);
                 var (expPoi, expComplete) = ReadIcon(entity);
                 dots.Add(new EntityDot(id, entity, expGrid, expWorld, expCat, expMeta,
-                    0, 0, expPoi, 0, Rarity.NonMonster, false, expComplete));
+                    0, 0, expPoi, 0, Rarity.NonMonster, false, expComplete,
+                    MinimapIconId: expMeta.EndsWith("/ExpeditionMarker", StringComparison.Ordinal)
+                        ? ReadCampaignIconId(_iconAddr.GetValueOrDefault(entity)) : null));
                 continue;
             }
 

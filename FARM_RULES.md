@@ -57,3 +57,10 @@ O usuário pediu que este planejador siga o farm do Fubgun, sem focar apenas na 
 - Tema escuro e overlay discreto por padrão: rota completa, um círculo na próxima bomba.
 - No mapa, mostrar o preço de cada remnant e indicação curta de Corromper/Corrompido.
 - Detalhes e ajustes avançados opcionais; mensagens extensas ficam no aplicativo.
+
+## Baús Currency
+
+- Diferenciar normal (`RewardChestCurrency`) e dourado (`RewardChestCurrencyRare`) pelo ID do ícone do cliente, observado ao vivo nos dois tipos.
+- O modelo `ChestCurrency.ao` é igual e não serve para distinguir a qualidade.
+- Dourado recebe multiplicador de prioridade configurável (padrão ×3, heurístico, sem prometer valor de mercado).
+- Qualidade desconhecida mantém peso base; não atribuir bônus dourado por suposição.

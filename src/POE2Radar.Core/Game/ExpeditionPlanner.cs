@@ -78,6 +78,7 @@ public static class ExpeditionPlanner
         public float RunicMonsterLogbookWeight { get; init; } = 3.0f;
         public float NormalMonsterWeight { get; init; } = 0.2f;
         public float ChestCurrencyWeight { get; init; } = 2.0f;
+        public float GoldCurrencyChestMultiplier { get; init; } = 3f;
         public float CurrencyTailMultiplier { get; init; } = 3f;
         public float ChestLeagueWeight { get; init; } = 2.0f;
         public float ChestMapsWeight { get; init; } = 1.2f;
@@ -160,7 +161,7 @@ public static class ExpeditionPlanner
         int RuneSlots = 0,
         bool IsCurrency = false,
         IReadOnlyList<(ulong Bit,double Weight,double Chance)>? PropagationRunes=null,
-        IReadOnlyList<CompiledVariant>? Variants=null,uint TargetId=0);
+        IReadOnlyList<CompiledVariant>? Variants=null,uint TargetId=0,bool IsGoldCurrency=false);
 
     private sealed record CompiledVariant(double BaseWeight,double ValueEx,string Label,string Rune,
         IReadOnlyList<(ulong Bit,double Weight,double Chance)> Runes);
@@ -453,8 +454,11 @@ public static class ExpeditionPlanner
                     if (cw > 0f)
                     {
                         bool currency = t.Kind == Poe2Expedition.TargetKind.ChestCurrency;
+                        bool gold = currency && t.ChestTier==Poe2Expedition.CurrencyChestTier.Gold;
+                        if(gold) cw *= float.IsFinite(cfg.GoldCurrencyChestMultiplier) ? Math.Clamp(cfg.GoldCurrencyChestMultiplier,1,10) : 3;
                         int index = loot.Count;
-                        loot.Add(new CompiledLoot(index, t.Grid.X, t.Grid.Y, false, false, false, cw, 0, currency ? "Baú Currency" : "", IsCurrency: currency));
+                        loot.Add(new CompiledLoot(index, t.Grid.X, t.Grid.Y, false, false, false, cw, 0,
+                            currency ? gold ? "Baú Currency dourado" : "Baú Currency" : "", IsCurrency: currency, IsGoldCurrency:gold));
                         if (currency) highGoals.Add(new HighValueGoal(t.Grid, cw * Math.Max(1, cfg.CurrencyTailMultiplier), index));
                     }
                     break;
@@ -653,7 +657,7 @@ public static class ExpeditionPlanner
         {
             var pt = path[p];
             int newRel = 0, newLoot = 0, stepWarn = 0;
-            int newCurrency = 0;
+            int newCurrency = 0, newGoldCurrency = 0;
             double stepMonoEx = 0.0;
             var notes = new List<string>(2);
             var decisions=new List<MonolithDecision>();
@@ -712,14 +716,14 @@ public static class ExpeditionPlanner
                         else
                         {
                             local += item.BaseWeight * chestFactor * (item.IsCurrency && currencyTail ? env.CurrencyTailMultiplier : 1);
-                            if (item.IsCurrency) newCurrency++;
+                            if (item.IsCurrency) { newCurrency++; if(item.IsGoldCurrency)newGoldCurrency++; }
                         }
                     }
                 }
             }
 
             runningScore += local;
-            if (newCurrency > 0) notes.Add($"Baús Currency: {newCurrency}");
+            if (newCurrency > 0) notes.Add($"Baús Currency: {newCurrency}" + (newGoldCurrency>0?$" ({newGoldCurrency} dourados)":""));
             monolithsSeen += newMonoliths;
             var previous = p == 0 ? env.Start : path[p-1];
             var link = env.TerrainLinks?.Path(previous,pt) ?? new[] { previous,pt };

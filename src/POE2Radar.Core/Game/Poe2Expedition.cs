@@ -13,6 +13,8 @@ namespace POE2Radar.Core.Game;
 /// </summary>
 public sealed class Poe2Expedition
 {
+    public enum CurrencyChestTier { Unknown, Normal, Gold }
+
     public enum TargetKind
     {
         RunicMonster,
@@ -49,7 +51,7 @@ public sealed class Poe2Expedition
     public sealed record Target(uint Id, NumVec2 Grid, Vector3 World, TargetKind Kind, string SubMeta, double ValueEx = 0, string Label = "",
         string RuneName = "", double RuneWeight = 0, int RuneSlots = 0, double PriorityBonus = 0,
         double RunePenalty = 0, bool Avoid = false, string AvoidedRunes = "", IReadOnlyList<ExpeditionRunePriority.Contribution>? PropagationRunes=null,
-        IReadOnlyList<ExpeditionRewardValue.Choice>? RecipeChoices=null,double SecondaryScore=0);
+        IReadOnlyList<ExpeditionRewardValue.Choice>? RecipeChoices=null,double SecondaryScore=0,CurrencyChestTier ChestTier=CurrencyChestTier.Unknown);
 
     public sealed record Snapshot(
         bool HasEncounter,
@@ -191,12 +193,14 @@ public sealed class Poe2Expedition
 
             if (meta.EndsWith("/ExpeditionMarker", StringComparison.Ordinal))
             {
-                if (_targets.ContainsKey(e.Id) || _targets.Count >= 2048) continue;
-                var sub = ReadAnimatedMeta(live, e.Address);
-                if (sub.Length == 0) continue;
-                var kind = ClassifyMarker(sub);
+                if (_targets.TryGetValue(e.Id,out var known) &&
+                    (known.Kind!=TargetKind.ChestCurrency || known.ChestTier!=CurrencyChestTier.Unknown)) continue;
+                if (_targets.Count >= 2048 && known is null) continue;
+                var tier = CurrencyTierFromIcon(e.MinimapIconId);
+                var sub = known?.SubMeta ?? ReadAnimatedMeta(live, e.Address);
+                var kind = tier!=CurrencyChestTier.Unknown ? TargetKind.ChestCurrency : ClassifyMarker(sub);
                 if (kind is { } k)
-                    _targets[e.Id] = new Target(e.Id, e.Grid, e.World, k, sub);
+                    _targets[e.Id] = new Target(e.Id, e.Grid, e.World, k, sub, ChestTier:tier);
                 continue;
             }
 
@@ -282,6 +286,14 @@ public sealed class Poe2Expedition
             CounterVerified: counter.Verified,
             PlacedExplosiveIds: placedIds);
     }
+
+    // Exact IDs observed live on Expedition markers; no inference from unrelated golden icons.
+    public static CurrencyChestTier CurrencyTierFromIcon(string? icon) => icon switch
+    {
+        "RewardChestCurrency" => CurrencyChestTier.Normal,
+        "RewardChestCurrencyRare" => CurrencyChestTier.Gold,
+        _ => CurrencyChestTier.Unknown
+    };
 
     public static TargetKind? ClassifyMarker(string subMeta)
     {

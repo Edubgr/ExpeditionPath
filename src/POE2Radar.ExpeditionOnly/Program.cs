@@ -424,7 +424,7 @@ internal sealed class PlannerWindow : Form
                 s = s with { Targets = s.Targets.Concat(cachedMonoliths.Values.Select(x => x.Target)).ToArray() };
                 snapshot = s;
                 var nextSig = $"{s.TotalExplosives}/{s.AutoRadiusGrid}/{s.AutoRangeGrid}/{terrain is not null}/{marketEnabled}/{marketReady}/{marketRate:F3}/{priceWeight.Value}:" +
-                    string.Join(";", s.Targets.Where(RelevantForPlan).OrderBy(t => t.Id).Select(t => $"{t.Id},{t.Kind},{t.Grid.X:F1},{t.Grid.Y:F1},{t.RuneWeight},{t.ValueEx:F3},{t.RuneName},{t.Label},{t.PriorityBonus},{t.RunePenalty},{t.Avoid}")) + "|" +
+                    string.Join(";", s.Targets.Where(RelevantForPlan).OrderBy(t => t.Id).Select(t => $"{t.Id},{t.Kind},{t.Grid.X:F1},{t.Grid.Y:F1},{t.RuneWeight},{t.ValueEx:F3},{t.RuneName},{t.Label},{t.PriorityBonus},{t.RunePenalty},{t.Avoid},{t.ChestTier}")) + "|" +
                     string.Join(";", s.Remnants.OrderBy(r => r.Id).Select(r => r.Id + ":" + string.Join(",", r.Mods))) + "|" +
                     string.Join(";", cachedMonoliths.OrderBy(p => p.Key).Select(p =>
                         $"{p.Key}:{p.Value.State.HoleCount}:{p.Value.State.AnchorIdx}:{p.Value.State.AnchorPos}:{p.Value.State.IsUnique}:{p.Value.State.GuaranteedMask}:{p.Value.State.IsCorrupted}:{p.Value.State.FixedRecipeId}:{p.Value.State.FixedRecipeRunes}"));

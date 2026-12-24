@@ -9,6 +9,7 @@ public sealed class ExpeditionWeightProfile
     public float RunicLogbook { get; set; } = 1;
     public float NormalMonster { get; set; } = 0;
     public float CurrencyChest { get; set; } = 1;
+    public float GoldCurrencyChestMultiplier { get; set; } = 3;
     public float CurrencyTailMultiplier { get; set; } = 3;
     public float ArtifactChest { get; set; } = 0;
     public float MapChest { get; set; } = .1f;
@@ -56,6 +57,7 @@ public sealed class ExpeditionWeightProfile
             MonolithBaseScore = Safe(MonolithBase), RuneSlotScore = Safe(SlotScore), LateLargeSlotScore = Safe(LateLargeScore),
             RunicMonsterWeight = Safe(RunicMap), RunicMonsterLogbookWeight = Safe(RunicLogbook),
             NormalMonsterWeight = Safe(NormalMonster), ChestCurrencyWeight = Safe(CurrencyChest),
+            GoldCurrencyChestMultiplier = Math.Max(1, Safe(GoldCurrencyChestMultiplier, 10)),
             CurrencyTailMultiplier = Math.Max(1, Safe(CurrencyTailMultiplier, 10)),
             ChestLeagueWeight = Safe(ArtifactChest), ChestMapsWeight = Safe(MapChest),
             ChestUniquesWeight = Safe(UniqueChest), ChestOtherWeight = Safe(OtherChest),
