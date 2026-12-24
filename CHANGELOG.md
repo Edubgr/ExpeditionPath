@@ -1,5 +1,11 @@
 # Histórico
 
+## 0.6.1
+
+- Overlay simplificado mostra a rota inteira no mapa e no cenário; mantém apenas o círculo da próxima bomba.
+- Preços no mapa ativados por padrão para todos os remnants visíveis, sem limite de três etiquetas.
+- Etiquetas pequenas em uma linha: preço e indicação de Corromper ou Corrompido; preço acompanha a receita escolhida pela rota.
+
 ## 0.6.0
 
 - Detecta o estado já corrompido e avalia somente a receita imposta pelo cliente, sem sugerir escolhas indisponíveis ou nova corrupção.

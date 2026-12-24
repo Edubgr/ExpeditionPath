@@ -71,7 +71,7 @@ internal sealed class WorldRouteOverlay : Form
             g.FillRectangle(backing, x - 6, 80, size.Width + 12, size.Height + 8);
             g.DrawString(warning, font, ink, x, 84);
         }
-        var previousWorld = detailed?start:route.Steps.LastOrDefault(s=>s.Index<nextStep)?.World ?? start;
+        var previousWorld = start;
         bool havePrevious = Project(previousWorld, out var previous);
         foreach (var step in OverlayRouteWindow.Select(route.Steps,nextStep,detailed))
         {

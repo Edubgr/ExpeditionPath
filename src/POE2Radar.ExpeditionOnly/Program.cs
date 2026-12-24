@@ -59,7 +59,7 @@ internal sealed class PlannerWindow : Form
     readonly Button clear = new() { Text = "Limpar rota", AutoSize = true };
     readonly Button refreshPrices = new() { Text = "Atualizar preços", AutoSize = true };
     readonly Button editWeights = new() { Text = "Pesos dos alvos / remnants", AutoSize = true };
-    readonly CheckBox showMapPrices = new() { Text = "Preços no mapa", Checked = false, AutoSize = true };
+    readonly CheckBox showMapPrices = new() { Text = "Preços no mapa", Checked = true, AutoSize = true };
     ExpeditionWeightProfile lootWeights = WeightStorage.Load();
     OverlayPriceMarker[] priceMarkers = [];
     readonly CheckBox usePrices = new() { Text = "Considerar preços", Checked = true, AutoSize = true };
@@ -566,9 +566,11 @@ internal sealed class PlannerWindow : Form
         {
             var t = entry.Target;
             bool corrupt = corruptionAdvice.TryGetValue(t.Id, out var advice) && advice.Corrupt;
-            return new OverlayPriceMarker(t.Grid, (t.Avoid ? "BLOQUEADO\n" : t.PriorityBonus > 0 ? "PRIORIDADE ALTA\n" : corrupt ? "CORROMPER?\n" : "") +
-                (t.ValueEx > 0 ? FormatPrice(t.ValueEx) : t.PriorityBonus > 0 ? "sem cotação" : "?"),
-                t.ValueEx > 0, marketRate > 0 && t.ValueEx >= marketRate,
+            double value = PlannedDecision(t.Id)?.ValueEx ?? t.ValueEx;
+            string price = value > 0 ? FormatPrice(value) : "sem preço";
+            string note = entry.State.IsCorrupted ? " • Corrompido" : corrupt ? " • Corromper" : t.Avoid ? " • Bloqueado" : "";
+            return new OverlayPriceMarker(t.Grid, price + note,
+                value > 0, marketRate > 0 && value >= marketRate,
                 route is not null, Covered(t, route, snapshot.AutoRadiusGrid), corrupt, t.PriorityBonus > 0 && !t.Avoid,t.Avoid);
         }).ToArray();
     }
@@ -958,8 +960,7 @@ internal sealed class RouteOverlay : Form
             g.FillRectangle(backing, noticeX - 5, 80, noticeSize.Width + 10, noticeSize.Height + 8);
             g.DrawString(notice, labelFont, textBrush, noticeX, 84);
         }
-        var previousGrid=route?.Steps.LastOrDefault(s=>s.Index<nextStep)?.Grid ?? start;
-        var prev = Project(detailed?start:previousGrid);
+        var prev = Project(start);
         foreach (var step in OverlayRouteWindow.Select(route?.Steps ?? Array.Empty<ExpeditionPlanner.PlannedStep>(),nextStep,detailed))
         {
             var center = Project(step.Grid);
@@ -996,12 +997,13 @@ internal sealed class RouteOverlay : Form
         using var valuable = new SolidBrush(Color.Gold);
         using var markerPen = new Pen(Color.DarkGoldenrod, 1.2f);
         var used = new List<RectangleF>(prices.Count);
-        foreach (var marker in prices.Where(m=>detailed || m.SpecialPriority || m.Corrupt || m.Avoid)
-            .OrderByDescending(m => m.SpecialPriority).ThenByDescending(m => m.Corrupt).ThenBy(m=>Vec.DistanceSquared(m.Grid,player)).Take(detailed?int.MaxValue:3))
+        using var priceFont = new Font("Segoe UI", detailed ? 11 : 9, FontStyle.Bold);
+        foreach (var marker in prices.OrderByDescending(m => m.SpecialPriority).ThenByDescending(m => m.Corrupt)
+            .ThenBy(m=>Vec.DistanceSquared(m.Grid,player)))
         {
             var point = Project(marker.Grid);
             if (point.X < 0 || point.X > ClientSize.Width || point.Y < 0 || point.Y > ClientSize.Height) continue;
-            var size = g.MeasureString(marker.Text, labelFont);
+            var size = g.MeasureString(marker.Text, priceFont);
             var box = new RectangleF(point.X - size.Width / 2 - 4, point.Y - size.Height - 12, size.Width + 8, size.Height + 2);
             for (int attempt = 0; attempt < 5 && used.Any(r => r.IntersectsWith(box)); attempt++) box.Y -= box.Height + 2;
             if (box.Y < 0) box.Y = point.Y + 10;
@@ -1014,7 +1016,7 @@ internal sealed class RouteOverlay : Form
             g.DrawLine(markerPen, point, new PointF(box.X + box.Width / 2, box.Bottom));
             g.FillEllipse(ink, point.X - 2.5f, point.Y - 2.5f, 5, 5);
             g.FillRectangle(backing, box);
-            g.DrawString(marker.Text, labelFont, ink, box.X + 4, box.Y + 1);
+            g.DrawString(marker.Text, priceFont, ink, box.X + 4, box.Y + 1);
         }
     }
 }

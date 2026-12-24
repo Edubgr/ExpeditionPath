@@ -54,5 +54,6 @@ O usuário pediu que este planejador siga o farm do Fubgun, sem focar apenas na 
 
 ## Apresentação
 
-- Tema escuro e overlay discreto por padrão: próximas três bombas, um círculo.
+- Tema escuro e overlay discreto por padrão: rota completa, um círculo na próxima bomba.
+- No mapa, mostrar o preço de cada remnant e indicação curta de Corromper/Corrompido.
 - Detalhes e ajustes avançados opcionais; mensagens extensas ficam no aplicativo.

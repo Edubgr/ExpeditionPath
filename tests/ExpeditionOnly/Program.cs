@@ -455,10 +455,10 @@ Check(!ExpeditionCorruption.Assess(weakChoice with {UnpricedCount=1},4,30,true,3
     "Missing prices or ambiguous recipes delay corruption instead of inventing a favorable reroll");
 Check(ExpeditionCorruption.Assess(null,4,30,true,310,true,allBlocked:true).Suggest,
     "All blocked combinations receive a reroll suggestion with an explicit reason");
-var threeStepWindow=OverlayRouteWindow.Select(refinedCrossing.Steps,2,false);
-Check(threeStepWindow.Count==2 && threeStepWindow[0].Index==2 && OverlayRouteWindow.Select(refinedCrossing.Steps,4,false).Count==0 &&
-    OverlayRouteWindow.Select(refinedCrossing.Steps,2,true).Count==refinedCrossing.Steps.Count,
-    "Compact overlays start at the next bomb, stop at the end, and preserve the optional full route");
+Check(OverlayRouteWindow.Select(refinedCrossing.Steps,2,false).SequenceEqual(refinedCrossing.Steps) &&
+    OverlayRouteWindow.Select(refinedCrossing.Steps,99,false).SequenceEqual(refinedCrossing.Steps) &&
+    OverlayRouteWindow.Select(refinedCrossing.Steps,2,true).SequenceEqual(refinedCrossing.Steps),
+    "Both overlay modes preserve the entire route, including after placing bombs");
 var corruptedState=new Poe2Live.MonolithState(true,4,28,2,false,true,6,true,
     "Adaptive · Rebirth · Soul · Fire","4SlotSwiftAlloy1");
 var lockedOffers=RuneMonolithCatalog.Instance.Offers(corruptedState,81);
