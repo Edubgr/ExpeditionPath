@@ -44,6 +44,7 @@ internal sealed class WeightsDialog : Form
         new("Runic Monster (logbook)", p => p.RunicLogbook, (p,v) => p.RunicLogbook=v),
         new("Monstro normal", p => p.NormalMonster, (p,v) => p.NormalMonster=v),
         new("Baú Currency", p => p.CurrencyChest, (p,v) => p.CurrencyChest=v),
+        new("Currency após últimos remnants ×", p => p.CurrencyTailMultiplier, (p,v) => p.CurrencyTailMultiplier=v),
         new("Baú League / Artifact", p => p.ArtifactChest, (p,v) => p.ArtifactChest=v),
         new("Baú Waystones / Maps", p => p.MapChest, (p,v) => p.MapChest=v),
         new("Baú Unique", p => p.UniqueChest, (p,v) => p.UniqueChest=v),
@@ -77,7 +78,7 @@ internal sealed class WeightsDialog : Form
         Controls.Add(layout);
         layout.Controls.Add(new Label
         {
-            Text = "Ajuste alvos, modificadores e runas. Peso negativo penaliza toda combinação que contém a runa; Bloquear exclui essas combinações.",
+            Text = "Pesos são estimativas de prioridade, não previsão de lucro. Em modifiers, Increase 0,35 aumenta o score do loot afetado em 35%; não significa 35% mais currency. Raridade de monstros e de baús é separada. Currency após os últimos remnants começa em ×3.",
             AutoSize = true, MaximumSize = new(680,0), Margin = new Padding(4, 0, 4, 10)
         }, 0, 0);
         var tabs = new TabControl { Dock = DockStyle.Fill };

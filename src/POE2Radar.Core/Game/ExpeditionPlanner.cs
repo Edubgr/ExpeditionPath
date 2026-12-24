@@ -54,6 +54,8 @@ public static class ExpeditionPlanner
         new("PackSize",       "Pack Size",          ["PackSize"],                                   true,  false, 1.25f, 0.00f),
         new("Artifacts",      "Artifacts",          ["ExpeditionCurrencyQuantity", "Artifact"],     true,  true,  1.00f, 0.45f),
         new("Quantity",       "Item Quantity",      ["ItemQuantity"],                               true,  true,  1.00f, 0.40f),
+        new("RarityMonster",  "Raridade de itens: monstros", ["ItemRarityMonster"],                       true,  false, 1.00f, 0.35f),
+        new("RarityChest",    "Raridade de itens: baús",    ["ItemRarityChest"],                         false, true,  1.00f, 0.35f),
         new("Rarity",         "Item Rarity",        ["ItemRarity"],                                 true,  true,  1.00f, 0.35f),
         new("Currency",       "Currency Drops",     ["BasicCurrency", "Currency"],                  true,  true,  1.00f, 0.45f),
         new("RareMagic",      "Rare/Magic Chance",  ["RareMonsterChance", "MagicMonsterChance"],    true,  false, 1.00f, 0.25f),
@@ -76,6 +78,7 @@ public static class ExpeditionPlanner
         public float RunicMonsterLogbookWeight { get; init; } = 3.0f;
         public float NormalMonsterWeight { get; init; } = 0.2f;
         public float ChestCurrencyWeight { get; init; } = 2.0f;
+        public float CurrencyTailMultiplier { get; init; } = 3f;
         public float ChestLeagueWeight { get; init; } = 2.0f;
         public float ChestMapsWeight { get; init; } = 1.2f;
         public float ChestUniquesWeight { get; init; } = 1.0f;
@@ -150,7 +153,8 @@ public static class ExpeditionPlanner
         string Label,
         ulong RuneBit = 0,
         double RuneWeight = 0,
-        int RuneSlots = 0);
+        int RuneSlots = 0,
+        bool IsCurrency = false);
 
     private readonly record struct HighValueGoal(NumVec2 Grid, double Weight, int LootIdx);
 
@@ -162,6 +166,7 @@ public static class ExpeditionPlanner
         public required HighValueGoal[] HighValueGoals;
         public required double LateLargeSlotScore;
         public required double ExplosiveCost;
+        public required double CurrencyTailMultiplier;
         public required int MonolithCount;
         public required WarningPin[] Warnings;
         public required (NumVec2 Grid, float Z)[] ZSamples;
@@ -314,7 +319,9 @@ public static class ExpeditionPlanner
                     if (u.ModSubstrings.Length == 0) continue;
                     if (u.ModSubstrings.Any(s => mod.Contains(s, StringComparison.OrdinalIgnoreCase)))
                     {
-                        var w = cfg.RemnantWeights.TryGetValue(u.Key, out var rw) ? rw : new RemnantWeight(u.DefaultMult, u.DefaultInc);
+                        var w = cfg.RemnantWeights.TryGetValue(u.Key, out var rw) ? rw :
+                            (u.Key == "RarityMonster" || u.Key == "RarityChest") && cfg.RemnantWeights.TryGetValue("Rarity", out var legacyRarity)
+                                ? legacyRarity : new RemnantWeight(u.DefaultMult, u.DefaultInc);
                         bool explicitChest = mod.Contains("Chest", StringComparison.OrdinalIgnoreCase);
                         bool explicitMon   = mod.Contains("Monster", StringComparison.OrdinalIgnoreCase) || mod.Contains("Elite", StringComparison.OrdinalIgnoreCase);
                         bool toMon   = explicitMon || (!explicitChest && u.AppliesToMonsters);
@@ -417,11 +424,32 @@ public static class ExpeditionPlanner
                         _                                       => cfg.ChestOtherWeight,
                     };
                     if (cw > 0f)
-                        loot.Add(new CompiledLoot(loot.Count, t.Grid.X, t.Grid.Y, false, false, false, cw, 0, ""));
+                    {
+                        bool currency = t.Kind == Poe2Expedition.TargetKind.ChestCurrency;
+                        int index = loot.Count;
+                        loot.Add(new CompiledLoot(index, t.Grid.X, t.Grid.Y, false, false, false, cw, 0, currency ? "Baú Currency" : "", IsCurrency: currency));
+                        if (currency) highGoals.Add(new HighValueGoal(t.Grid, cw * Math.Max(1, cfg.CurrencyTailMultiplier), index));
+                    }
                     break;
             }
         }
 
+        // Beneficial remnants are steering candidates only when downstream loot can use them.
+        // This potential guides the search; actual rewards are still scored only when loot is reached.
+        foreach (var relic in relics.Where(r=>!r.IsWarning))
+        {
+            double potential = 0;
+            foreach (var item in loot)
+            {
+                if (item.IsMonolith || item.BaseWeight <= 0) continue;
+                double factor = item.IsMonster
+                    ? relic.MonsterMult * (1 + relic.MonsterInc) * (item.IsRunic && relic.DuplicatesRunic ? 2 : 1)
+                    : relic.ChestMult * (1 + relic.ChestInc);
+                potential += item.BaseWeight * Math.Max(0, factor - 1) *
+                    (item.IsCurrency ? Math.Max(1, cfg.CurrencyTailMultiplier) : 1);
+            }
+            if (potential > .01) highGoals.Add(new HighValueGoal(new(relic.X,relic.Y),potential * .35,-1));
+        }
         highGoals.Sort((a, b) => b.Weight.CompareTo(a.Weight));
         var exclMin = new NumVec2(snap.DetonatorGrid.X - 6f, snap.DetonatorGrid.Y - 6f);
         var exclMax = new NumVec2(snap.DetonatorGrid.X + 6f, snap.DetonatorGrid.Y + 6f);
@@ -434,6 +462,7 @@ public static class ExpeditionPlanner
             HighValueGoals = highGoals.ToArray(),
             LateLargeSlotScore = Math.Max(0f, cfg.LateLargeSlotScore),
             ExplosiveCost = float.IsFinite(cfg.ExplosiveCost) ? Math.Max(0, cfg.ExplosiveCost) : .1,
+            CurrencyTailMultiplier = float.IsFinite(cfg.CurrencyTailMultiplier) ? Math.Clamp(cfg.CurrencyTailMultiplier, 1, 10) : 3,
             MonolithCount = loot.Count(item => item.IsMonolith),
             Warnings = warnings.ToArray(),
             ZSamples = zSamples.ToArray(),
@@ -453,6 +482,14 @@ public static class ExpeditionPlanner
     }
 
     // ── fast allocation-free scoring ─────────────────────────────────────────────────────────────
+
+    private static bool CurrencyTail(Env env, bool[] hit, NumVec2 point)
+    {
+        foreach (var item in env.Loot)
+            if (item.IsMonolith && item.BaseWeight + item.RuneWeight > 0 && !hit[item.Idx] &&
+                NumVec2.DistanceSquared(point, new NumVec2(item.X, item.Y)) > env.RadiusSq) return false;
+        return true;
+    }
 
     private static double MonolithScore(CompiledLoot item, Env env, int step, int length, ref ulong seenRunes)
     {
@@ -515,6 +552,7 @@ public static class ExpeditionPlanner
 
             double monFactor = mMult * (1.0 + mInc);
             double chestFactor = cMult * (1.0 + cInc);
+            bool currencyTail = CurrencyTail(env, lootHit, pt);
             int newMonoliths = 0;
             for (int i = 0; i < loot.Length; i++)
             {
@@ -532,7 +570,7 @@ public static class ExpeditionPlanner
                     else if (item.IsMonster)
                         score += item.BaseWeight * monFactor * (item.IsRunic ? runicDup : 1.0);
                     else
-                        score += item.BaseWeight * chestFactor;
+                        score += item.BaseWeight * chestFactor * (item.IsCurrency && currencyTail ? env.CurrencyTailMultiplier : 1);
                 }
             }
             monolithsSeen += newMonoliths;
@@ -558,6 +596,7 @@ public static class ExpeditionPlanner
         {
             var pt = path[p];
             int newRel = 0, newLoot = 0, stepWarn = 0;
+            int newCurrency = 0;
             double stepMonoEx = 0.0;
             var notes = new List<string>(2);
 
@@ -585,6 +624,7 @@ public static class ExpeditionPlanner
             {
                 double monFactor = mMult * (1.0 + mInc);
                 double chestFactor = cMult * (1.0 + cInc);
+                bool currencyTail = CurrencyTail(env, lootHit, pt);
                 for (int i = 0; i < env.Loot.Length; i++)
                 {
                     if (lootHit[i]) continue;
@@ -606,12 +646,16 @@ public static class ExpeditionPlanner
                         else if (item.IsMonster)
                             local += item.BaseWeight * monFactor * (item.IsRunic ? runicDup : 1.0);
                         else
-                            local += item.BaseWeight * chestFactor;
+                        {
+                            local += item.BaseWeight * chestFactor * (item.IsCurrency && currencyTail ? env.CurrencyTailMultiplier : 1);
+                            if (item.IsCurrency) newCurrency++;
+                        }
                     }
                 }
             }
 
             runningScore += local;
+            if (newCurrency > 0) notes.Add($"Baús Currency: {newCurrency}");
             monolithsSeen += newMonoliths;
             var previous = p == 0 ? env.Start : path[p-1];
             var link = env.TerrainLinks?.Path(previous,pt) ?? new[] { previous,pt };
@@ -689,7 +733,7 @@ public static class ExpeditionPlanner
         var visited = new bool[env.HighValueGoals.Length];
         var cur = env.Start;
 
-        int maxChains = Math.Min(env.HighValueGoals.Length, 8);
+        int maxChains = Math.Min(env.HighValueGoals.Length, env.MaxExplosions);
         for (int chain = 0; chain < maxChains && path.Count < env.MaxExplosions; chain++)
         {
             int rem = env.MaxExplosions - path.Count;
@@ -974,11 +1018,68 @@ public static class ExpeditionPlanner
         return best;
     }
 
+    private static double RouteLength(List<NumVec2> path, Env env)
+    {
+        double length = 0;
+        var previous = env.Start;
+        foreach (var point in path)
+        {
+            length += env.TerrainLinks?.Distance(previous, point) ?? NumVec2.Distance(previous, point);
+            previous = point;
+        }
+        return length;
+    }
+
+    private static bool BetterRoute(double score, double length, double bestScore, double bestLength) =>
+        double.IsFinite(score) && (score > bestScore + .000001 ||
+            Math.Abs(score - bestScore) <= .000001 && length < bestLength - .01);
+
     private static List<NumVec2> PolishPath(List<NumVec2> original, Env env, Stopwatch clock, double deadline, CancellationToken ct)
     {
         var path = new List<NumVec2>(original);
         var relicHit = new bool[env.Relics.Length]; var lootHit = new bool[env.Loot.Length];
         double score = ScoreFast(path, env, relicHit, lootHit);
+        double length = RouteLength(path, env);
+        for (int i = 0; i < path.Count && !ct.IsCancellationRequested && clock.Elapsed.TotalSeconds < deadline; i++)
+        {
+            var reduced = new List<NumVec2>(path); reduced.RemoveAt(i);
+            double nextScore = ScoreFast(reduced, env, relicHit, lootHit);
+            if (double.IsFinite(nextScore) && nextScore >= score - .000001)
+            { path = reduced; score = nextScore; length = RouteLength(path, env); i--; }
+        }
+        double orderDeadline = clock.Elapsed.TotalSeconds + Math.Max(0, deadline - clock.Elapsed.TotalSeconds) * .65;
+        // Two-opt and relocation shorten needless returns without sacrificing reward/rune ordering.
+        bool reordered = true;
+        while (reordered && !ct.IsCancellationRequested && clock.Elapsed.TotalSeconds < orderDeadline)
+        {
+            reordered = false;
+            for (int i = 0; i < path.Count; i++)
+            for (int j = i + 1; j < path.Count; j++)
+            {
+                if (ct.IsCancellationRequested || clock.Elapsed.TotalSeconds >= orderDeadline) goto ReorderFinished;
+                var candidate = new List<NumVec2>(path);
+                candidate.Reverse(i, j - i + 1);
+                double nextScore = ScoreFast(candidate, env, relicHit, lootHit);
+                if (!double.IsFinite(nextScore) || nextScore < score - .000001) continue;
+                double nextLength = RouteLength(candidate, env);
+                if (BetterRoute(nextScore, nextLength, score, length))
+                { path = candidate; score = nextScore; length = nextLength; reordered = true; }
+            }
+            for (int i = 0; i < path.Count; i++)
+            for (int j = 0; j < path.Count; j++)
+            {
+                if (i == j) continue;
+                if (ct.IsCancellationRequested || clock.Elapsed.TotalSeconds >= orderDeadline) goto ReorderFinished;
+                var candidate = new List<NumVec2>(path);
+                var point = candidate[i]; candidate.RemoveAt(i); candidate.Insert(j, point);
+                double nextScore = ScoreFast(candidate, env, relicHit, lootHit);
+                if (!double.IsFinite(nextScore) || nextScore < score - .000001) continue;
+                double nextLength = RouteLength(candidate, env);
+                if (BetterRoute(nextScore, nextLength, score, length))
+                { path = candidate; score = nextScore; length = nextLength; reordered = true; }
+            }
+        }
+        ReorderFinished:
         bool changed = true;
         while (changed && !ct.IsCancellationRequested && clock.Elapsed.TotalSeconds < deadline)
         {
@@ -987,8 +1088,8 @@ public static class ExpeditionPlanner
             {
                 var reduced = new List<NumVec2>(path); reduced.RemoveAt(i);
                 double nextScore = ScoreFast(reduced, env, relicHit, lootHit);
-                if (nextScore >= score - .000001)
-                { path = reduced; score = nextScore; changed = true; i--; }
+                if (double.IsFinite(nextScore) && nextScore >= score - .000001)
+                { path = reduced; score = nextScore; length = RouteLength(path, env); changed = true; i--; }
             }
         }
         foreach (float move in new[] { 12f, 6f, 3f, 1f })
@@ -1002,7 +1103,9 @@ public static class ExpeditionPlanner
                 float angle = direction * MathF.PI / 4;
                 path[i] = RoundPt(origin + new NumVec2(MathF.Cos(angle), MathF.Sin(angle)) * move);
                 double nextScore = ScoreFast(path, env, relicHit, lootHit);
-                if (nextScore > score + .000001) { score = nextScore; bestPoint = path[i]; }
+                if (!double.IsFinite(nextScore) || nextScore < score - .000001) continue;
+                double nextLength = RouteLength(path, env);
+                if (BetterRoute(nextScore, nextLength, score, length)) { score = nextScore; length = nextLength; bestPoint = path[i]; }
             }
             path[i] = bestPoint;
         }
@@ -1011,7 +1114,7 @@ public static class ExpeditionPlanner
         {
             var reduced = new List<NumVec2>(path); reduced.RemoveAt(i);
             double nextScore = ScoreFast(reduced, env, relicHit, lootHit);
-            if (nextScore >= score - .000001) { path = reduced; score = nextScore; i--; }
+            if (double.IsFinite(nextScore) && nextScore >= score - .000001) { path = reduced; score = nextScore; i--; }
         }
         return path;
     }
@@ -1028,6 +1131,22 @@ public static class ExpeditionPlanner
         var env = BuildEnv(snap, terrain, cfg, points.Count, radiusOverride, rangeOverride);
         using var terrainLinks = env.TerrainLinks;
         return BuildDetailed(points.ToList(), env, 0, 0, false);
+    }
+
+    /// <summary>Improve an existing route without lowering its reward score; useful for deterministic route diagnostics.</summary>
+    public static PlanResult RefineRoute(Poe2Expedition.Snapshot snap, Poe2Live.TerrainData? terrain, Config cfg,
+        IReadOnlyList<NumVec2> points, float radiusOverride = 0f, float rangeOverride = 0f)
+    {
+        var env = BuildEnv(snap, terrain, cfg, points.Count, radiusOverride, rangeOverride);
+        using var terrainLinks = env.TerrainLinks;
+        var path = points.ToList();
+        if (!double.IsFinite(ScoreFast(path, env, new bool[env.Relics.Length], new bool[env.Loot.Length])))
+            throw new ArgumentException("A rota inicial contém uma ligação ou posição inválida.", nameof(points));
+        var clock = Stopwatch.StartNew();
+        double deadline = Math.Clamp(cfg.MaxSearchSeconds, .2, 30);
+        if (env.TerrainLinks is not null) env.TerrainLinks.Stop = () => clock.Elapsed.TotalSeconds >= deadline;
+        path = PolishPath(path, env, clock, deadline, CancellationToken.None);
+        return BuildDetailed(path, env, 0, clock.Elapsed.TotalMilliseconds, false);
     }
 
     /// <summary>Run the multi-threaded genetic path search asynchronously, invoking <paramref name="onBest"/>
@@ -1048,8 +1167,8 @@ public static class ExpeditionPlanner
         int threads = Math.Clamp(cfg.SearchThreads, 1, Math.Clamp(Environment.ProcessorCount - 2, 1, 4));
         int popSize = Math.Clamp(cfg.PopulationSize, 16, 200);
         double maxSec = Math.Clamp(cfg.MaxSearchSeconds, 0.2f, 30f);
-        if (env.TerrainLinks is not null) env.TerrainLinks.Stop = () => ct.IsCancellationRequested || sw.Elapsed.TotalSeconds >= maxSec;
-        double geneticDeadline = maxSec * .8;
+        double geneticDeadline = maxSec - Math.Clamp(maxSec * .2, .04, .6);
+        if (env.TerrainLinks is not null) env.TerrainLinks.Stop = () => ct.IsCancellationRequested || sw.Elapsed.TotalSeconds >= geneticDeadline;
 
         var gate = new object();
         double globalBestScore = 0;
@@ -1077,10 +1196,10 @@ public static class ExpeditionPlanner
                     // Also try starting each of the highest-scoring goals. Distance-based greedy
                     // seeding alone can miss a lucrative but distant monolith.
                     for (int goal = 0; goal < Math.Min(Math.Clamp(cfg.HighValueFirstSeeds, 0, 8), env.HighValueGoals.Length)
-                         && !ct.IsCancellationRequested && sw.Elapsed.TotalSeconds < maxSec; goal++)
+                         && !ct.IsCancellationRequested && sw.Elapsed.TotalSeconds < geneticDeadline; goal++)
                         batch.Add(BuildHighValueChainPath(env, rng, randomizedOrder: false, forceFirstGoal: goal));
                 }
-                while (batch.Count < popSize * 2 && !ct.IsCancellationRequested && sw.Elapsed.TotalSeconds < maxSec)
+                while (batch.Count < popSize * 2 && !ct.IsCancellationRequested && sw.Elapsed.TotalSeconds < geneticDeadline)
                     batch.Add(BuildInitialPath(env, rng));
                 if (batch.Count == 0) return;
 
@@ -1095,9 +1214,13 @@ public static class ExpeditionPlanner
                         if (ct.IsCancellationRequested) return;
                         scored.Add((ScoreFast(p, env, relicHit, lootHit), p));
                     }
-                    scored.Sort((a, b) => b.score.CompareTo(a.score));
+                    scored.Sort((a, b) =>
+                    {
+                        int byScore = b.score.CompareTo(a.score);
+                        return byScore != 0 ? byScore : RouteLength(a.path, env).CompareTo(RouteLength(b.path, env));
+                    });
 
-                    if (scored[0].score > bestScore)
+                    if (BetterRoute(scored[0].score, RouteLength(scored[0].path, env), bestScore, RouteLength(bestPath, env)))
                     {
                         bestScore = scored[0].score;
                         bestPath = scored[0].path;
@@ -1108,7 +1231,7 @@ public static class ExpeditionPlanner
                     List<NumVec2>? toPublish = null;
                     lock (gate)
                     {
-                        if (bestScore > globalBestScore)
+                        if (BetterRoute(bestScore, RouteLength(bestPath, env), globalBestScore, RouteLength(globalBestPath, env)))
                         {
                             globalBestScore = bestScore;
                             globalBestPath = new List<NumVec2>(bestPath);
@@ -1131,13 +1254,13 @@ public static class ExpeditionPlanner
                     {
                         for (int i = 0; i < keep; i++)
                         {
-                            if (ct.IsCancellationRequested || sw.Elapsed.TotalSeconds >= maxSec) break;
+                            if (ct.IsCancellationRequested || sw.Elapsed.TotalSeconds >= geneticDeadline) break;
                             var src = scored[i].path;
                             nextBatch.Add(rng.NextDouble() <= cfg.MutateChance ? Mutate(src, env, rng) : src);
                         }
                     }
                     nextBatch.Add(bestPath);
-                    for (int i = 0; i < injectCount && !ct.IsCancellationRequested && sw.Elapsed.TotalSeconds < maxSec; i++)
+                    for (int i = 0; i < injectCount && !ct.IsCancellationRequested && sw.Elapsed.TotalSeconds < geneticDeadline; i++)
                         nextBatch.Add(BuildInitialPath(env, rng));
                     batch = nextBatch;
                 }
@@ -1147,6 +1270,7 @@ public static class ExpeditionPlanner
         try { await Task.WhenAll(tasks).ConfigureAwait(false); }
         catch (OperationCanceledException) { }
 
+        if (env.TerrainLinks is not null) env.TerrainLinks.Stop = () => ct.IsCancellationRequested || sw.Elapsed.TotalSeconds >= maxSec;
         if (!ct.IsCancellationRequested)
             globalBestPath = PolishPath(globalBestPath, env, sw, maxSec, ct);
 

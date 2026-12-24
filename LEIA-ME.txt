@@ -223,3 +223,22 @@ COLOCAÇÃO SEM RECÁLCULOS INDEVIDOS V0.5.4
 - Alterações reais de runas/geometria ou o botão Calcular continuam revisando a rota inteira com os avisos de prévia e reposicionamento.
 - O alcance observado só é medido quando todas as bombas colocadas estão presentes na leitura; pares incompletos não aumentam o alcance.
 - Mudanças do orçamento são confirmadas com a área sem bombas colocadas. Se alterar o total após começar a colocação, recolha as bombas e reconecte para reconfirmar o orçamento reduzido.
+
+ORDEM E VOLTAS DA ROTA V0.5.5
+- Em rotas com a mesma pontuação, escolhe a de menor comprimento total de cabo.
+- A revisão final testa inversões de trechos e mudanças na posição das bombas na sequência.
+- Só aceita mudanças que preservam ou aumentam a pontuação; mantém os pesos de runas, recompensas e remnants grandes ao final.
+- Cada nova ordem é validada contra o alcance, os desvios do terreno e as áreas bloqueadas.
+- Não proíbe todos os cruzamentos: uma ordem pode ser necessária para manter as prioridades ou respeitar o terreno.
+- O diagnóstico passa a registrar caboTotal para comparar trajetos.
+
+CURRENCY APÓS REMNANTS E PESOS DE RARIDADE V0.5.5
+- Baús Currency agora entram nos objetivos explícitos da busca, inclusive quando não há mais monólitos desejados.
+- Após cobrir os monólitos desejados, o score dos baús Currency recebe multiplicador padrão ×3, editável em Pesos dos alvos.
+- Os passos identificam quantos baús Currency estão sendo coletados.
+- Modificadores úteis de loot, incluindo raridade, também guiam a busca quando existem alvos que podem aproveitá-los.
+- Os pesos de Raridade de itens: monstros e Raridade de itens: baús são independentes; um buff de monstro não valoriza baús.
+- Padrão de raridade: multiplicador 1,00 e Increase 0,35. Trata-se de uma estimativa de prioridade do planejador, não da magnitude lida no jogo nem de 35% de lucro/currency extra.
+- Buffs só beneficiam loot da mesma explosão ou de explosões posteriores. Se não houver loot afetado restante, o buff não rende pontos por si só.
+- Ajustes antigos da categoria Rarity são preservados nas novas categorias quando ainda não há pesos específicos.
+- Referência dos tipos de buff: https://poe2db.tw/us/Expedition

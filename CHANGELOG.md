@@ -1,5 +1,15 @@
 # Histórico
 
+## 0.5.5
+
+- Adiciona baús Currency aos objetivos de busca e aumenta sua prioridade após cobrir os monólitos desejados (×3 editável).
+- A construção inicial passa a procurar objetivos úteis além dos primeiros oito, em vez de preencher cedo com passos aleatórios.
+- Separa os pesos estimados de raridade de itens de monstros e de baús; exibe a coleta de Currency na lista de passos.
+- Rotas com pontuação equivalente passam a preferir o menor comprimento de cabo.
+- Revisa a ordem por inversão de trechos e deslocamento de bombas para remover voltas desnecessárias.
+- Cada troca preserva a pontuação das prioridades e valida novamente alcance, terreno e áreas bloqueadas.
+- Reserva parte do tempo de busca para a revisão final da rota.
+
 ## 0.5.4
 
 - Mantém o total confirmado de explosivos durante a colocação; bombas fora da lista de entidades ativas não reduzem o orçamento.

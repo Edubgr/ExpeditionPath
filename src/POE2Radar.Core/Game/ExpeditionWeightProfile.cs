@@ -9,6 +9,7 @@ public sealed class ExpeditionWeightProfile
     public float RunicLogbook { get; set; } = 1;
     public float NormalMonster { get; set; } = 0;
     public float CurrencyChest { get; set; } = 1;
+    public float CurrencyTailMultiplier { get; set; } = 3;
     public float ArtifactChest { get; set; } = 0;
     public float MapChest { get; set; } = .1f;
     public float UniqueChest { get; set; } = .1f;
@@ -40,6 +41,8 @@ public sealed class ExpeditionWeightProfile
     {
         if (Remnants is not null && Remnants.TryGetValue(key, out var weight) && weight is not null)
             return new(Safe(weight.Multiplier, 10), Safe(weight.Increase, 10));
+        if ((key == "RarityMonster" || key == "RarityChest") && Remnants is not null && Remnants.TryGetValue("Rarity", out var legacy) && legacy is not null)
+            return new(Safe(legacy.Multiplier, 10), Safe(legacy.Increase, 10));
         return DefaultRemnants().GetValueOrDefault(key, new ExpeditionPlanner.RemnantWeight());
     }
 
@@ -53,6 +56,7 @@ public sealed class ExpeditionWeightProfile
             MonolithBaseScore = Safe(MonolithBase), RuneSlotScore = Safe(SlotScore), LateLargeSlotScore = Safe(LateLargeScore),
             RunicMonsterWeight = Safe(RunicMap), RunicMonsterLogbookWeight = Safe(RunicLogbook),
             NormalMonsterWeight = Safe(NormalMonster), ChestCurrencyWeight = Safe(CurrencyChest),
+            CurrencyTailMultiplier = Math.Max(1, Safe(CurrencyTailMultiplier, 10)),
             ChestLeagueWeight = Safe(ArtifactChest), ChestMapsWeight = Safe(MapChest),
             ChestUniquesWeight = Safe(UniqueChest), ChestOtherWeight = Safe(OtherChest),
             LogbookCaveRunicMul = Math.Clamp(CaveRunic, 0, 30), LogbookCaveArtifactMul = Math.Clamp(CaveArtifact, 0, 30),

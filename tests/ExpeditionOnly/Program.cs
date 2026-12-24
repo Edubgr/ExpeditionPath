@@ -351,4 +351,68 @@ Check(displayState.AllowsAutomaticRefresh(5),
 displayState.Clear();
 Check(displayState.Plan is null && !displayState.NeedsRecalculation,
     "Explicit clear, detonation and area reset still remove the route and preview");
+var crossingPoints = new[] {new Vec(50,50),new Vec(10,50),new Vec(50,10)};
+var crossingTargets = crossingPoints.Select((p,i)=>opulent with {Id=(uint)(500+i),Grid=p,RuneName="",RuneWeight=0,RuneSlots=0}).ToArray();
+var crossingSnapshot = snapshot with {DetonatorGrid=new Vec(10,10),Targets=crossingTargets,TotalExplosives=3,RemainingExplosives=3};
+var refineConfig = new ExpeditionPlanner.Config {MonolithBaseScore=10,MaxSearchSeconds=1,SearchThreads=1};
+var originalCrossing = ExpeditionPlanner.Evaluate(crossingSnapshot,null,refineConfig,crossingPoints,radiusOverride:2,rangeOverride:80);
+var refinedCrossing = ExpeditionPlanner.RefineRoute(crossingSnapshot,null,refineConfig,crossingPoints,radiusOverride:2,rangeOverride:80);
+Check(refinedCrossing.TotalScore>=originalCrossing.TotalScore-.000001 && refinedCrossing.Steps.Count==3 &&
+    refinedCrossing.Steps.Sum(s=>s.TravelDistance)<originalCrossing.Steps.Sum(s=>s.TravelDistance)-20,
+    "Reordering a crossing route shortens the cable by over 20 units without losing any target or score");
+Check(crossingTargets.All(t=>refinedCrossing.Steps.Any(s=>Vec.DistanceSquared(s.Grid,t.Grid)<=4)),
+    "Route shortening preserves every previously covered target");
+var originalPriority = ExpeditionPlanner.Evaluate(bigFirst,null,cfg,new[]{b,a},radiusOverride:12,rangeOverride:90);
+var refinedPriority = ExpeditionPlanner.RefineRoute(bigFirst,null,cfg,new[]{b,a},radiusOverride:12,rangeOverride:90);
+Check(refinedPriority.TotalScore>=originalPriority.TotalScore-.000001,
+    "Shorter links cannot sacrifice configured rune priority or large-remnant late bonuses");
+var wallPoints = new[]{new Vec(10,25),new Vec(28,25),new Vec(28,10)};
+var wallSnapshot = crossingSnapshot with {Targets=wallPoints.Select((p,i)=>crossingTargets[i] with {Grid=p}).ToArray()};
+var refinedWall = ExpeditionPlanner.RefineRoute(wallSnapshot,detourTerrain,refineConfig,wallPoints,radiusOverride:2,rangeOverride:25);
+Check(refinedWall.Steps.Count==3 && refinedWall.Steps.All(s=>s.LinkPath?.Count>=2 && s.TravelDistance<=25),
+    "Reordering cannot replace a legal terrain detour with an unreachable straight shortcut");
+bool invalidRefinementRejected=false;
+try { ExpeditionPlanner.RefineRoute(crossingSnapshot,null,refineConfig,crossingPoints,radiusOverride:2,rangeOverride:30); }
+catch(ArgumentException) { invalidRefinementRejected=true; }
+Check(invalidRefinementRejected,"Refinement refuses an initial route containing an over-range cable");
+Console.WriteLine($"Cabo no teste com cruzamento: {originalCrossing.Steps.Sum(s=>s.TravelDistance):0.##} -> {refinedCrossing.Steps.Sum(s=>s.TravelDistance):0.##}");
+var currencyConfig = new ExpeditionPlanner.Config {MonolithBaseScore=10,MonolithExWeight=1,ChestCurrencyWeight=1,
+    CurrencyTailMultiplier=3,RunicMonsterWeight=0,RunicMonsterLogbookWeight=0,MaxSearchSeconds=1,SearchThreads=1,HighValueFirstSeeds=1};
+var tailMonolith = opulent with {Id=700,Grid=new Vec(50,10),RuneWeight=0,RuneName="",RuneSlots=0,ValueEx=100};
+var tailChest = tailMonolith with {Id=701,Grid=new Vec(100,10),Kind=Poe2Expedition.TargetKind.ChestCurrency,ValueEx=0};
+var currencySnapshot = snapshot with {DetonatorGrid=new Vec(10,10),TotalExplosives=2,RemainingExplosives=2,Targets=new[]{tailMonolith,tailChest}};
+var tailPlan = await ExpeditionPlanner.SolveAsync(currencySnapshot,null,currencyConfig,radiusOverride:5,rangeOverride:60);
+Check(tailPlan.Steps.Count==2 && tailPlan.Steps.Any(s=>Vec.DistanceSquared(s.Grid,tailMonolith.Grid)<=25) &&
+    tailPlan.Steps.Any(s=>Vec.DistanceSquared(s.Grid,tailChest.Grid)<=25) && tailPlan.Steps.Any(s=>s.Note.Contains("Currency")),
+    "After reaching a valuable monolith, spare explosives deliberately target currency chests and report them in the steps");
+var closeChest = tailChest with {Grid=new Vec(20,10)};
+var orderSnapshot = currencySnapshot with {Targets=new[]{tailMonolith,closeChest}};
+var currencyAfter = ExpeditionPlanner.Evaluate(orderSnapshot,null,currencyConfig,new[]{tailMonolith.Grid,closeChest.Grid},radiusOverride:5,rangeOverride:60);
+var currencyBefore = ExpeditionPlanner.Evaluate(orderSnapshot,null,currencyConfig,new[]{closeChest.Grid,tailMonolith.Grid},radiusOverride:5,rangeOverride:60);
+Check(Math.Abs(currencyAfter.TotalScore-currencyBefore.TotalScore-2)<.000001,
+    "The currency tail multiplier rewards collecting currency after the desired monolith, not before it");
+var noMonoliths = currencySnapshot with {Targets=new[]{closeChest},TotalExplosives=1,RemainingExplosives=1};
+Check((await ExpeditionPlanner.SolveAsync(noMonoliths,null,currencyConfig,radiusOverride:5,rangeOverride:60)).Steps.Any(s=>Vec.DistanceSquared(s.Grid,closeChest.Grid)<=25),
+    "Currency remains an explicit search objective when no monoliths are left");
+var rarityChest = tailChest with {Grid=new Vec(50,10)};
+var raritySnapshot = currencySnapshot with {Targets=new[]{rarityChest},Remnants=Array.Empty<Poe2Expedition.Remnant>()};
+var rarityPoints = new[]{new Vec(25,10),rarityChest.Grid};
+double RarityScore(string? mod) => ExpeditionPlanner.Evaluate(raritySnapshot with {
+    Remnants=mod is null ? Array.Empty<Poe2Expedition.Remnant>() : new[]{new Poe2Expedition.Remnant(800,new Vec(25,10),default,new[]{mod})}
+},null,currencyConfig,rarityPoints,radiusOverride:5,rangeOverride:60).TotalScore;
+Check(RarityScore("ExpeditionRelicUpsideItemRarityChest")>RarityScore(null) &&
+    Math.Abs(RarityScore("ExpeditionRelicUpsideItemRarityMonster")-RarityScore(null))<.000001,
+    "Chest rarity improves subsequent chest score while monster rarity never inflates chest rewards");
+var lateRarity = raritySnapshot with {Remnants=new[]{new Poe2Expedition.Remnant(800,rarityPoints[0],default,new[]{"ExpeditionRelicUpsideItemRarityChest"})}};
+Check(ExpeditionPlanner.Evaluate(lateRarity,null,currencyConfig,rarityPoints,radiusOverride:5,rangeOverride:60).TotalScore>
+    ExpeditionPlanner.Evaluate(lateRarity,null,currencyConfig,rarityPoints.Reverse().ToArray(),radiusOverride:5,rangeOverride:60).TotalScore,
+    "Rarity modifiers have value before affected loot and never retroactively improve earlier chests");
+var legacyRarityProfile = new ExpeditionWeightProfile {Remnants=new() { ["Rarity"]=new(1,.75f) }};
+Check(legacyRarityProfile.Remnant("RarityMonster").Increase==.75f && legacyRarityProfile.Remnant("RarityChest").Increase==.75f,
+    "Existing customized rarity weights migrate to the new monster and chest categories");
+var raritySearch = raritySnapshot with {Remnants=new[]{new Poe2Expedition.Remnant(800,new Vec(10,30),default,new[]{"ExpeditionRelicUpsideItemRarityChest"})},
+    Targets=new[]{rarityChest with {Grid=new Vec(50,30)}}};
+var rarityPlan = await ExpeditionPlanner.SolveAsync(raritySearch,null,currencyConfig,radiusOverride:5,rangeOverride:50);
+Check(rarityPlan.Steps.Count==2 && rarityPlan.Steps[0].NewRemnants==1 && rarityPlan.Steps[1].Note.Contains("Currency"),
+    "The search actively seeks a useful rarity buff before the currency chest instead of relying on a random walk");
 Console.WriteLine("Todos os testes passaram.");

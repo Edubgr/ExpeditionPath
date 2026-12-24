@@ -615,7 +615,9 @@ internal sealed class PlannerWindow : Form
             var candidate = await Task.Run(() => ExpeditionPlanner.SolveAsync(s, t, config, explosivesOverride: budget, ct: cts.Token));
             if (closing || cts.IsCancellationRequested || !ReferenceEquals(solving, cts)) return;
             routeDisplay.Replace(candidate);
-            AppDiagnostics.Write("route", $"steps={candidate.Steps.Count}; score={candidate.TotalScore:0.##}; range={s.AutoRangeGrid:0.##}");
+            AppDiagnostics.Write("route", $"steps={candidate.Steps.Count}; score={candidate.TotalScore:0.##}; range={s.AutoRangeGrid:0.##}; caboTotal={candidate.Steps.Sum(step=>step.TravelDistance):0.##}");
+            AppDiagnostics.Write("route-points", $"0:{s.DetonatorGrid.X:0.#},{s.DetonatorGrid.Y:0.#} -> " +
+                string.Join(" -> ", candidate.Steps.Select(step=>$"{step.Index}:{step.Grid.X:0.#},{step.Grid.Y:0.#} cabo={step.TravelDistance:0.#}")));
             plannedSignature = currentSig;
             var allMonoliths = s.Targets.Where(p => p.Kind == Poe2Expedition.TargetKind.Monolith).ToArray();
             var missed = allMonoliths.Where(p => !Covered(p, candidate, s.AutoRadiusGrid)).OrderByDescending(p => p.ValueEx).ToArray();
