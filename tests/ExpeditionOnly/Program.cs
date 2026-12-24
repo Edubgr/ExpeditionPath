@@ -1,0 +1,309 @@
+using POE2Radar.Core.Game;
+using Vec = System.Numerics.Vector2;
+
+void Check(bool value, string description)
+{
+    if (!value) throw new Exception("FAIL: " + description);
+    Console.WriteLine("OK: " + description);
+}
+
+var weights = ExpeditionRunePriority.DefaultWeights();
+var offers = new RuneMonolithCatalog.Offer[] {
+    new("Reward A", 1, 3, "Fire · Power · Cold", ""),
+    new("Reward B", 1, 3, "Fire · Death · Opulent", "")
+};
+var estimated = ExpeditionRunePriority.Choose(offers, weights, 3);
+Check(estimated.Rune == "Opulent" && estimated.Weight == 50 && !estimated.VerifiedSlot, "Estimated rune is discounted");
+var verified = ExpeditionRunePriority.Choose(offers, weights, 3, 2);
+Check(verified.Rune == "Power" && verified.Weight == 80 && verified.VerifiedSlot, "Verified gold slot constrains rune");
+Check(Poe2Expedition.IsPreparingGrandExpedition(true, true, false, 15, 15, 0), "Buried monolith is eligible");
+Check(!Poe2Expedition.IsPreparingGrandExpedition(true, true, true, 15, 0, 15), "Detonated encounter is excluded");
+Check(!Poe2Expedition.IsPreparingGrandExpedition(true, true, false, 15, -1, 0), "Unknown counter is excluded");
+
+var a = new Vec(100, 100); var b = new Vec(150, 100);
+var opulent = new Poe2Expedition.Target(1, a, default, Poe2Expedition.TargetKind.Monolith,
+    "Expedition2Encounter", RuneName: "Opulent", RuneWeight: 100, RuneSlots: 4);
+var power = new Poe2Expedition.Target(2, b, default, Poe2Expedition.TargetKind.Monolith,
+    "Expedition2Encounter", RuneName: "Power", RuneWeight: 80, RuneSlots: 4);
+var cfg = new ExpeditionPlanner.Config { MonolithExWeight = 0, MonolithBaseScore = 10, RuneSlotScore = 2, LateLargeSlotScore = 5 };
+var snapshot = Poe2Expedition.Snapshot.None with
+{
+    HasEncounter = true, IsLogbook = true, CounterVerified = true, DetonatorGrid = new Vec(70, 100),
+    TotalExplosives = 2, RemainingExplosives = 2, Targets = new[] { opulent, power }
+};
+double Score(Poe2Expedition.Snapshot s, params Vec[] path) =>
+    ExpeditionPlanner.Evaluate(s, null, cfg, path, radiusOverride: 12, rangeOverride: 90).TotalScore;
+Check(Score(snapshot, a, b) > Score(snapshot, b, a), "Higher value rune gets earlier explosive");
+var duplicate = snapshot with { Targets = new[] { opulent, power with { RuneName = "Opulent", RuneWeight = 100 } } };
+Check(Score(snapshot, a, b) > Score(duplicate, a, b), "Duplicate rune has no repeated priority bonus");
+var bigFirst = snapshot with { Targets = new[] { opulent with { RuneSlots = 9 }, power with { RuneWeight = 100 } } };
+Check(Score(bigFirst, b, a) > Score(bigFirst, a, b), "Large equal-weight monolith is better later");
+Check(ExpeditionRunePriority.Choose(Array.Empty<RuneMonolithCatalog.Offer>(), weights, 5).Weight == 0, "No invented rune");
+
+var marketOffers = new RuneMonolithCatalog.Offer[] {
+    new("Cheap", 1, 3, "Fire · Power · Opulent", ""),
+    new("Divine Orb", 2, 3, "Fire · Death · Cold", ""),
+    new("Single expensive", 1, 3, "Fire · Power · Cold", "")
+};
+double? MarketPrice(string name) => name switch { "Cheap" => 10, "Divine Orb" => 100, "Single expensive" => 150, _ => null };
+var marketChoice = ExpeditionRewardValue.Choose(marketOffers, weights, 3, 0, MarketPrice);
+Check(marketChoice.Reward == "Divine Orb" && marketChoice.Count == 2 && marketChoice.Exalted == 200,
+    "Stack of two divines ranks above a reward worth 150 ex, without summing alternative recipes");
+Check(marketChoice.Rune.Rune == "Death", "Rune belongs to the selected priced recipe");
+Check(ExpeditionRewardValue.Choose(marketOffers, weights, 3, 0, null).Rune.Rune == "Opulent",
+    "Offline mode keeps the previous rune ranking");
+
+var cheap = opulent with { ValueEx = 10 };
+var costly = power with { ValueEx = 200, RuneName = "Fire", RuneWeight = 1 };
+var priceCfg = new ExpeditionPlanner.Config
+{
+    MonolithExWeight = 2.5f, MonolithBaseScore = 10, RuneSlotScore = 2, LateLargeSlotScore = 5,
+    HighValueFirstSeeds = 4, SearchThreads = 1, MaxSearchSeconds = 1
+};
+var oneCharge = snapshot with { TotalExplosives = 1, RemainingExplosives = 1, Targets = new[] { cheap, costly } };
+var cheapRoute = ExpeditionPlanner.Evaluate(oneCharge, null, priceCfg, new[] { a }, radiusOverride: 12, rangeOverride: 90);
+var richRoute = ExpeditionPlanner.Evaluate(oneCharge, null, priceCfg, new[] { b }, radiusOverride: 12, rangeOverride: 90);
+Check(richRoute.TotalScore > cheapRoute.TotalScore && richRoute.TotalMonolithEx == 200,
+    "Two-divine target outweighs a cheap monolith with the highest rune");
+var result = await ExpeditionPlanner.SolveAsync(oneCharge, null, priceCfg, radiusOverride: 12, rangeOverride: 90);
+Check(result.TotalMonolithEx == 200 && result.TotalWarningsHit == 0,
+    "Search prefers reachable two-divine target even when farther from detonator");
+Console.WriteLine("Testes de preços passaram.");
+
+var farm = ExpeditionWeightProfile.FubgunStyle();
+var farmConfig = farm.ToConfig(new HashSet<string>(), 10, 2.5f);
+Check(farmConfig.RunicMonsterLogbookWeight == 1 && farmConfig.ChestCurrencyWeight == 1 &&
+    farmConfig.MonolithExWeight == 2.5f && farmConfig.SearchThreads == 1,
+    "Rune-farm preset keeps monetary priority and positive currency chest weight");
+var original = ExpeditionWeightProfile.OriginalLoot().ToConfig(new HashSet<string>(), 5, 0);
+Check(original.ChestCurrencyWeight == 2 && original.RunicMonsterLogbookWeight == 3 && original.ChestOtherWeight == .8f,
+    "Original loot preset restores radar target scores");
+var chestNear = new Poe2Expedition.Target(3, new Vec(b.X + 5, b.Y), default,
+    Poe2Expedition.TargetKind.ChestCurrency, "ChestCurrency");
+var chestAndReward = oneCharge with { Targets = new[] { costly, chestNear } };
+var rewardOnly = oneCharge with { Targets = new[] { costly } };
+double WithFarm(Poe2Expedition.Snapshot s) =>
+    ExpeditionPlanner.Evaluate(s, null, farmConfig, new[] { b }, radiusOverride: 12, rangeOverride: 90).TotalScore;
+Check(WithFarm(chestAndReward) > WithFarm(rewardOnly),
+    "Nearby currency chest adds points without sacrificing two-divine monolith");
+var onlyChest = oneCharge with { Targets = new[] { chestNear } };
+Check(WithFarm(onlyChest) > 0, "Currency chest scores even with no monolith");
+farm.CurrencyChest = 7.5f;
+farm.Remnants["Quantity"] = new ExpeditionPlanner.RemnantWeight(2, .5f);
+var adjusted = farm.ToConfig(new HashSet<string>(), 5, 0);
+Check(adjusted.ChestCurrencyWeight == 7.5f && adjusted.RemnantWeights["Quantity"].Multiplier == 2 &&
+    adjusted.RemnantWeights["Quantity"].Increase == .5f, "Custom target and remnant weights reach the planner");
+Console.WriteLine("Testes dos pesos de loot passaram.");
+var panelRewards = new Poe2Runeforge.RuneReward[] {
+    new(1, "Single expensive", 10, 20, 300, 40),
+    new(2, "Divine Orb", 10, 60, 300, 40)
+};
+var panelChoice = RuneshapeRecommendation.Choose(panelRewards, MarketPrice);
+Check(panelChoice is { RowIndex: 1, Exalted: 200, UnpricedCount: 0 },
+    "Panel recommendation compares full reward stacks and preserves the visible row");
+var incompleteRows = panelRewards.Append(new Poe2Runeforge.RuneReward(1, "Unknown", 10, 100, 300, 40)).ToArray();
+Check(RuneshapeRecommendation.Choose(incompleteRows, MarketPrice) is { RowIndex: 1, UnpricedCount: 1 },
+    "Unknown panel rewards flag an incomplete comparison");
+Check(RuneshapeRecommendation.Choose(panelRewards, _ => null) is null,
+    "No panel recommendation without known prices");
+Check(RuneshapeRecommendation.Choose(panelRewards, _ => double.NaN) is null,
+    "Invalid prices cannot produce a panel recommendation");
+Check(RuneshapeRecommendation.Choose(Array.Empty<Poe2Runeforge.RuneReward>(), MarketPrice) is null,
+    "Closed or empty panel has no recommendation");
+var balancedRows = new Poe2Runeforge.RuneReward[] {
+    new(1, "Rune reward", 0, 0, 100, 20), new(1, "Cash reward", 0, 20, 100, 20)
+};
+IReadOnlyList<RuneMonolithCatalog.Offer> PanelRecipes(Poe2Runeforge.RuneReward row) =>
+    [new(row.Name, 1, 2, row.Name == "Rune reward" ? "Fire · Opulent" : "Fire · Cold", "")];
+double? BalancedPrice(string name) => name == "Rune reward" ? 10 : 30;
+var runeBalanced = RuneshapeRecommendation.Choose(balancedRows, BalancedPrice, weights, PanelRecipes, 0.5);
+Check(runeBalanced is { RowIndex: 0, Rune: "Opulent", RuneWeight: 50, Score: 55 },
+    "Strong candidate rune can outweigh a slightly more valuable reward");
+Check(RuneshapeRecommendation.Choose(balancedRows, BalancedPrice, weights, PanelRecipes, 5)?.RowIndex == 1,
+    "Increasing Score per divine can favor reward value over rune priority");
+var changedWeights = new Dictionary<string, double>(weights) { ["Opulent"] = 0 };
+Check(RuneshapeRecommendation.Choose(balancedRows, BalancedPrice, changedWeights, PanelRecipes, 0.5)?.RowIndex == 1,
+    "Edited rune weights change the panel recommendation");
+Check(RuneshapeRecommendation.Choose(balancedRows, null, weights, PanelRecipes, 0) is { RowIndex: 0, Exalted: 0, Rune: "Opulent" },
+    "Rune recommendation works without market quotes");
+IReadOnlyList<RuneMonolithCatalog.Offer> AmbiguousRecipes(Poe2Runeforge.RuneReward row) =>
+    [new(row.Name, 1, 2, "Fire · Opulent", ""), new(row.Name, 1, 2, "Fire · Cold", "")];
+Check(RuneshapeRecommendation.Choose(balancedRows, BalancedPrice, weights, AmbiguousRecipes, 0.5) is { RowIndex: 1, RuneWeight: 0, UnknownRuneCount: 2 },
+    "Ambiguous recipe identities never invent a favorable rune");
+var visibleRecipe = RuneMonolithCatalog.Instance.RecipesForReward("Exalted Orb", 3);
+Check(visibleRecipe.Count == 1 && visibleRecipe[0].Runes == "Adaptive · Moon · Soul · Cyclonic",
+    "Visible reward name and quantity identify its exact catalog recipe");
+Check(RuneshapeRecommendation.SuggestCorruption(new(0, 1, 0, "Fire", .5, 1.5), 15, true),
+    "Poor fully evaluated combinations can suggest corruption");
+Check(!RuneshapeRecommendation.SuggestCorruption(new(0, 1, 1, "Fire", .5, 1.5), 15, true),
+    "Missing reward prices prevent a corruption suggestion");
+Check(!RuneshapeRecommendation.SuggestCorruption(new(0, 1, 0, "", 0, 1, 1), 15, false),
+    "Unknown runes prevent a corruption suggestion");
+Check(!RuneshapeRecommendation.SuggestCorruption(runeBalanced, 15, true) &&
+    !RuneshapeRecommendation.SuggestCorruption(new(0, 1, 0, "Fire", .5, 1.5), 0, false),
+    "Valuable runes are retained and zero disables corruption advice");
+var balancedOffers = balancedRows.Select(row => PanelRecipes(row)[0]).ToArray();
+Check(ExpeditionRewardValue.Choose(balancedOffers, weights, 2, 0, BalancedPrice, .5).Reward == "Rune reward",
+    "Route and open-panel recipe choices use the same rune-plus-price balance");
+Check(farmConfig.LateLargeSlotScore > 0,
+    "Default farming profile keeps large-remnant late bonus enabled");
+var rangeTargets = new[] {
+    opulent with { Id = 21, Grid = new Vec(200, 100), RuneWeight = 0, ValueEx = 0 },
+    opulent with { Id = 22, Grid = new Vec(300, 100), RuneWeight = 0, ValueEx = 0 }
+};
+var rangeSnapshot = snapshot with { DetonatorGrid = new Vec(100, 100), Targets = rangeTargets };
+var rangeConfig = new ExpeditionPlanner.Config {
+    MonolithBaseScore = 10, SearchThreads = 1, HighValueFirstSeeds = 2, MaxSearchSeconds = .3f
+};
+var rangePlan = await ExpeditionPlanner.SolveAsync(rangeSnapshot, null, rangeConfig, radiusOverride: 30, rangeOverride: 87);
+Check(rangeTargets.All(t => rangePlan.Steps.Any(p => Vec.DistanceSquared(p.Grid, t.Grid) <= 30 * 30)),
+    "Two remnants at distances 100 and 200 are reached with two charges using full 87-unit range");
+var previousPoint = rangeSnapshot.DetonatorGrid;
+foreach (var step in rangePlan.Steps) {
+    Check(Vec.DistanceSquared(previousPoint, step.Grid) <= 87 * 87, "Rounded placement stays inside maximum range");
+    previousPoint = step.Grid;
+}
+float[] identityCamera = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+Check(WorldProjection.TryProject(default, identityCamera, 1920, 1080, out var centerScreen) &&
+    centerScreen == new Vec(960, 540), "World overlay projects the center using camera coordinates");
+var behindCamera = (float[])identityCamera.Clone(); behindCamera[15] = -1;
+Check(!WorldProjection.TryProject(default, behindCamera, 1920, 1080, out _),
+    "World overlay rejects points behind the camera");
+var measuredBombs = new POE2Radar.Core.Game.Vector3[] {
+    new() { X = 773.5f * Poe2.WorldToGridRatio, Y = 410.5f * Poe2.WorldToGridRatio },
+    new() { X = 777.5f * Poe2.WorldToGridRatio, Y = 302.5f * Poe2.WorldToGridRatio }
+};
+float observedRange = ExpeditionGeometry.ObserveRange(measuredBombs, 0);
+Check(observedRange > 108 && observedRange < 108.0741f,
+    "Observed legal charge segment raises the range without exceeding its measured length");
+Check(ExpeditionGeometry.ObserveRange(Array.Empty<POE2Radar.Core.Game.Vector3>(), observedRange) == observedRange,
+    "Removing charges preserves this area's observed legal range");
+Check(ExpeditionGeometry.ObserveRange(measuredBombs.Append(default).ToArray(), 87) == 87,
+    "More than two unordered charges cannot inflate the inferred range");
+var longerTargets = new[] { rangeTargets[0], rangeTargets[1] with { Grid = new Vec(340, 100) } };
+var measuredPlan = await ExpeditionPlanner.SolveAsync(rangeSnapshot with { Targets = longerTargets }, null, rangeConfig,
+    radiusOverride: 30, rangeOverride: observedRange);
+Check(longerTargets.All(t => measuredPlan.Steps.Any(p => Vec.DistanceSquared(p.Grid, t.Grid) <= 900)),
+    "Measured range and edge placement reach both targets in two charges");
+Check(Score(bigFirst, a, new Vec(120, 145), b) < Score(bigFirst, a, b),
+    "Empty charges cannot inflate the late-large-remnant bonus");
+var overlapTargets = new[] {
+    rangeTargets[0] with { Grid = new Vec(180, 80) },
+    rangeTargets[1] with { Grid = new Vec(180, 120) }
+};
+var overlapSnapshot = rangeSnapshot with { TotalExplosives = 6, RemainingExplosives = 6, Targets = overlapTargets };
+var overlapPlan = await ExpeditionPlanner.SolveAsync(overlapSnapshot, null, rangeConfig, radiusOverride: 30, rangeOverride: 87);
+Check(overlapPlan.Steps.Count == 1 && overlapTargets.All(t => overlapPlan.Steps.Any(p => Vec.DistanceSquared(p.Grid, t.Grid) <= 900)),
+    "Overlapping blast coverage captures two remnants with one charge and removes spare filler charges");
+Check(Math.Abs(overlapPlan.Steps.Sum(p => p.ScoreDiff) - overlapPlan.TotalScore) < .000001,
+    "Detailed score includes charge cost consistently");
+var orderedBombs = new POE2Radar.Core.Game.Vector3[] {
+    new() { X = 100 * Poe2.WorldToGridRatio, Y = 100 * Poe2.WorldToGridRatio },
+    new() { X = 208 * Poe2.WorldToGridRatio, Y = 100 * Poe2.WorldToGridRatio },
+    new() { X = 316 * Poe2.WorldToGridRatio, Y = 100 * Poe2.WorldToGridRatio }
+};
+float orderedRange = ExpeditionGeometry.ObserveOrderedRange(orderedBombs, new uint[] { 10, 20, 30 }, 0);
+Check(orderedRange > 107.9f && orderedRange < 108,
+    "Three placed charges retain the observed consecutive range without using the first-to-last distance");
+Check(ExpeditionGeometry.ObserveOrderedRange(new[] { orderedBombs[2], orderedBombs[0], orderedBombs[1] },
+    new uint[] { 30, 10, 20 }, 0) == orderedRange,
+    "Entity enumeration order does not alter consecutive charge measurements");
+Check(ExpeditionClientRange.Calculate(108, 0) == 108 && ExpeditionClientRange.Calculate(90, 0) == 90,
+    "Client placement ranges distinguish logbook and regular expedition");
+Check(ExpeditionClientRange.Calculate(108, 25) == 135 && ExpeditionClientRange.Calculate(90, 25) == 112,
+    "Client range modifiers use the game's integer rounding");
+Check(ExpeditionClientRange.Calculate(108, -25) == 81 && ExpeditionClientRange.Calculate(108, 200) == 324,
+    "Reduced and large increased placement modifiers use the effective client range");
+var veryRareRecipes = RuneMonolithCatalog.Instance.RecipesForReward("Very Rare Unique item", 1);
+var rareRecipes = RuneMonolithCatalog.Instance.RecipesForReward("Rare Unique Item", 1);
+Check(veryRareRecipes.Count == 1 && rareRecipes.Count == 1,
+    "Reward descriptions with rarity markup match visible rare-unique panel rows");
+Check(ExpeditionSpecialReward.Bonus("", "Very Rare [Rarity|Unique] item") == 5000 &&
+    ExpeditionSpecialReward.Bonus("", "Rare [Rarity|Unique] Item") == 1000 &&
+    ExpeditionSpecialReward.Bonus("", "[Rarity|Unique] Helmet") == 0,
+    "Very rare and rare unique categories receive distinct priority without boosting every unique");
+var specialOffers = new[] { marketOffers[1], veryRareRecipes[0] };
+var specialChoice = ExpeditionRewardValue.Choose(specialOffers, weights, 9, 0, MarketPrice, 2.5);
+Check(specialChoice.Reward == "Very Rare Unique item" && specialChoice.PriorityBonus == 5000 && specialChoice.Exalted == 0,
+    "Unquoted Very Rare Unique outranks an ordinary two-divine reward without inventing a price");
+var specialRows = new Poe2Runeforge.RuneReward[] {
+    new(2, "Divine Orb", 0, 0, 100, 20), new(1, "Very Rare Unique item", 0, 20, 100, 20)
+};
+var specialPanel = RuneshapeRecommendation.Choose(specialRows, MarketPrice, weights,
+    row => RuneMonolithCatalog.Instance.RecipesForReward(row.Name, row.Count), 2.5);
+Check(specialPanel is { RowIndex: 1, PriorityBonus: 5000, Exalted: 0 },
+    "Open panel applies the same special priority without requiring a market quote");
+Check(!RuneshapeRecommendation.SuggestCorruption(specialPanel, 100000, false),
+    "Rare-unique priority protects the remnant from corruption advice even with a high threshold");
+var specialTarget = costly with { ValueEx = 0, RuneWeight = .5, PriorityBonus = 5000 };
+var specialSnapshot = oneCharge with { Targets = new[] { opulent with { ValueEx = 200 }, specialTarget } };
+var specialPlan = await ExpeditionPlanner.SolveAsync(specialSnapshot, null, priceCfg, radiusOverride: 12, rangeOverride: 90);
+Check(specialPlan.Steps.Any(p => Vec.DistanceSquared(p.Grid, specialTarget.Grid) <= 144) && specialPlan.TotalMonolithEx == 0,
+    "Route prioritizes the reachable Very Rare Unique target over ordinary priced loot");
+var mapTransition = new MapVisibilityStabilizer();
+Check(mapTransition.Update(true, 0) && mapTransition.Update(false, 20) && mapTransition.Update(true, 40),
+    "An isolated hidden-map read cannot flash the world overlay");
+Check(mapTransition.Update(false, 100) && !mapTransition.Update(false, 180),
+    "Sustained map closing switches to world view after the short transition");
+Check(!mapTransition.Update(true, 200) && !mapTransition.Update(false, 220),
+    "An isolated visible-map read cannot flash the map overlay");
+Check(!mapTransition.Update(true, 300) && mapTransition.Update(true, 380),
+    "Sustained reopening restores the map overlay");
+mapTransition.Reset();
+Check(!mapTransition.Update(false, 0), "Changing area clears previous map visibility");
+var avoidWeights = new Dictionary<string,double>(weights,StringComparer.OrdinalIgnoreCase) { ["Ward"]=-200 };
+var avoidOffers = new RuneMonolithCatalog.Offer[] {
+    new("Risky",1,2,"Opulent · Ward",""), new("Safe",1,2,"Power · Fire","")
+};
+double? AvoidPrice(string name) => name == "Risky" ? 100 : 10;
+Check(ExpeditionRewardValue.Choose(avoidOffers,avoidWeights,2,0,AvoidPrice,1).Reward=="Safe",
+    "Negative Ward weight penalizes the whole recipe even when Opulent is the best propagation candidate");
+var forbidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {"Ward"};
+Check(ExpeditionRewardValue.Choose(avoidOffers,weights,2,0,_=>100000,1,forbidden).Reward=="Safe",
+    "Explicit Ward blocking excludes a recipe regardless of its quoted value");
+var avoidRows = avoidOffers.Select(o=>new Poe2Runeforge.RuneReward(o.Count,o.Name,0,0,1,1)).ToArray();
+Check(RuneshapeRecommendation.Choose(avoidRows,AvoidPrice,avoidWeights,row=>avoidOffers.Where(o=>o.Name==row.Name).ToArray(),1)?.RowIndex==1,
+    "Open-panel recommendation applies the same negative rune penalty");
+var penalizedTarget = costly with { ValueEx=0,RuneWeight=.5,RunePenalty=200 };
+Check(ExpeditionPlanner.Evaluate(oneCharge with {Targets=new[]{penalizedTarget}},null,priceCfg,new[]{b},12,90).TotalScore<0,
+    "Catching a negatively weighted remnant subtracts score even when it was not selected as an objective");
+var blockedTarget = costly with { Avoid=true,AvoidedRunes="Ward",PriorityBonus=5000 };
+var blockedPlan = await ExpeditionPlanner.SolveAsync(oneCharge with {Targets=new[]{opulent,blockedTarget}},null,priceCfg,
+    radiusOverride:12,rangeOverride:90);
+Check(blockedPlan.WarningRemnants.Any(w=>w.Id==blockedTarget.Id) &&
+    blockedPlan.Steps.All(p=>Vec.DistanceSquared(p.Grid,blockedTarget.Grid)>144),
+    "Blocked runes exclude the remnant's blast area even when it has a special-reward priority");
+
+var terrainBytes=Enumerable.Repeat((byte)1,40*30).ToArray();
+for(int y=0;y<24;y++) terrainBytes[y*40+20]=0;
+var detourTerrain=new Poe2Live.TerrainData(terrainBytes,40,30);
+using(var shortLinks=new POE2Radar.Core.Pathfinding.ExpeditionTerrainLinks(detourTerrain,25))
+    Check(shortLinks.Distance(new Vec(10,10),new Vec(28,10))>25,
+        "A wall detour can exceed charge reach even when the straight chord is only 18 units");
+using(var longLinks=new POE2Radar.Core.Pathfinding.ExpeditionTerrainLinks(detourTerrain,50)) {
+    float travel=longLinks.Distance(new Vec(10,10),new Vec(28,10));
+    var link=longLinks.Path(new Vec(10,10),new Vec(28,10));
+    Check(travel>18 && travel<=50 && link.Count>2 && link.Any(p=>p.Y>=24),
+        "Reachable links measure and expose the walkable path around the wall");
+}
+var cornerBytes=new byte[]{1,0,1,0,1,1,1,1,1};
+using(var cornerLinks=new POE2Radar.Core.Pathfinding.ExpeditionTerrainLinks(new(cornerBytes,3,3),10))
+    Check(float.IsPositiveInfinity(cornerLinks.Distance(new Vec(0,0),new Vec(1,1))),
+        "A cable cannot cut diagonally through two blocked corners");
+var charges=new ExpeditionExplosiveCounter();
+Check(charges.Observe(15,0)==(15,true) && charges.Observe(12,3)==(15,true),
+    "Placing charges does not change the verified total budget");
+Check(charges.Observe(5,0)==(15,false) && charges.Observe(5,0)==(5,true),
+    "Two consistent lower HUD counts reduce the charge budget instead of retaining the historical maximum");
+Check(charges.Observe(8,0)==(5,false) && charges.Observe(8,0)==(8,true),
+    "Increased charge budgets are also accepted after stable reads");
+Check(!charges.Observe(-1,0).Verified,"An unreadable counter cannot approve a new route");
+var terrainTarget = opulent with { Grid=new Vec(28,10),RuneWeight=1,RuneSlots=3 };
+var terrainSnapshot = snapshot with {DetonatorGrid=new Vec(10,10),Targets=new[]{terrainTarget},TotalExplosives=2,RemainingExplosives=2};
+var terrainConfig = new ExpeditionPlanner.Config {MonolithBaseScore=10,SearchThreads=1,HighValueFirstSeeds=1,MaxSearchSeconds=1};
+var terrainPlan = await ExpeditionPlanner.SolveAsync(terrainSnapshot,detourTerrain,terrainConfig,radiusOverride:2,rangeOverride:25);
+Check(terrainPlan.Steps.Count<=2 && terrainPlan.Steps.Any(p=>Vec.DistanceSquared(p.Grid,terrainTarget.Grid)<=4) &&
+    terrainPlan.Steps.All(p=>p.TravelDistance<=25 && p.LinkPath?.Count>=2),
+    "The full planner allocates enough charges for a legal terrain detour within the live budget");
+Check(terrainPlan.Steps.Any(p=>p.LinkPath?.Count>2),"The route exposes its terrain detour for both overlays");
+Console.WriteLine("Todos os testes passaram.");

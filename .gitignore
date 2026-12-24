@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+/bin-novo/
+/release-*/
+/artifacts/
+/payload/
+*.zip
+*.pdb
+*.user
+.vs/
+/tools/python-deps/
+/tools/rune-*.txt
+**/diagnostico.log
+*.previous
+/tools/

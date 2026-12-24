@@ -1,0 +1,200 @@
+EXPEDITION PATHER v0.5 — edição independente (mercado + pesos e labels)
+Windows x64 | Base: Sikaka/POE2Radar v0.21.0, commit b945aff40651cc6676e6fd2970458da106d6bbf5
+Código-base MIT; consulte LICENSE.
+
+INSTALAÇÃO
+1. Extraia TUDO em uma pasta.
+2. O executável em bin\ExpeditionPather.exe já inclui o .NET para Windows x64.
+   Não é necessário instalar o SDK para usar o programa.
+3. Para recompilar, instale o SDK .NET 10 x64 e execute COMPILAR.cmd.
+   O script roda os testes e publica bin\ExpeditionPather.exe com o runtime incluído.
+4. Abra PoE 2 em modo janela sem borda. Entre em um logbook, abra a Grand Expedition
+   e execute bin\ExpeditionPather.exe. Clique Conectar uma vez.
+5. Abra o mapa grande. O cálculo começa automaticamente após dados estáveis.
+   O overlay mostra círculos, números, linhas e X nos remnants marcados para evitar.
+   Coloque manualmente os explosivos seguindo a ordem. O programa NÃO clica por você.
+6. Aguarde a cotação da liga (linha Mercado). Se necessário, informe a liga
+   manualmente ou clique Atualizar preços.
+7. Se a projeção estiver deslocada, ajuste Mapa X/Y em pixels e Escala %.
+   Com Rota no cenário ativado, ao fechar o mapa aparecem os pontos no chão.
+   Ao tirar o foco do jogo, os overlays são ocultados.
+
+CONFIGURAÇÃO DE PESOS V0.3
+- Botão Pesos dos alvos / remnants: restaura os controles dos alvos originais,
+  incluindo runic, monstros normais, baús Currency/Artifact/Maps/Unique/outros,
+  caves e bosses. A segunda aba edita cada multiplicador e increase de remnant.
+- Preset Fubgun / runas: mantém os pesos baixos da v0.2 de loot auxiliar:
+  Runic 1, Currency Chest 1, Maps/Unique 0,1, outros 0. Esse é um preset
+  inspirado no farm de runas, não uma configuração oficial confirmada do Fubgun.
+- Pesos originais (loot): restaura os valores de loot originais do POE2Radar
+  (Runic 3, Currency 2, Artifact 2, etc.) sem desligar os preços dos monólitos.
+- Aplicar salva os ajustes de loot em %LOCALAPPDATA%\ExpeditionPather\loot_weights.json.
+  Os demais controles da janela principal permanecem independentes.
+- Se nenhum monólito foi detectado, o pather pode calcular para outros alvos
+  sem esperar o mercado. Caso monólitos apareçam, a rota é recalculada.
+- Preços no mapa: cada monólito detectado recebe uma etiqueta em ex/div acima
+  da posição. Verde = incluído na rota, laranja/vermelho = 1 div ou mais fora
+  da rota, dourado = caro antes do cálculo, cinza = restante, ? = sem cotação.
+- Remnants convencionais de modificadores não têm preço de mercado próprio;
+  seus benefícios econômicos são pontuados pelos multiplicadores configurados.
+- As etiquetas usam os dados já lidos, não uma nova consulta por monólito.
+
+FARM DE RUNAS
+- Pesos iniciais editáveis: Opulent 100, Power 80, Death/Bond 60, Time/Oath 40,
+  Rebirth 35, restantes 1.
+- Cada monólito válido recebe peso-base e um bônus por slots; as runas candidatas
+  mais valiosas são favorecidas cedo. Mesma runa candidata não ganha bônus repetido.
+  Monólitos de 7+ slots têm bônus por aparecer mais ao final.
+- ATENÇÃO: o leitor original NÃO resolve a posição dourada de propagação. A runa
+  mostrada é a melhor candidata dentre receitas possíveis, com metade do peso
+  configurado. Não é previsão garantida. Se souber a posição dourada, digite-a
+  manualmente na coluna Slot dourado (1 = primeira posição, 0 = desconhecido).
+- V0.2: preços estimados do poe.ninja (HTTPS, apenas categorias de recompensas
+  da expedição, cache local, atualização a cada 30 minutos).
+- Considerar preços vem ligado. O programa espera dados da liga e taxa div/ex
+  antes de calcular; se a consulta falhar, desmarque para voltar ao modo de runas.
+- Score/div = 250 por padrão: recompensa de 2 div acrescenta 500 pontos, além
+  dos pontos de slots e da runa. Aumente esse peso para priorizar ainda mais lucro.
+- O valor usa a MELHOR receita disponível (preço de cada unidade × quantidade).
+  A runa candidata é escolhida dentre as da mesma receita; alternativas não
+  são somadas. A oferta pode exigir runas que você ainda não possui.
+- A tabela mostra o valor estimado em ex/div, se a rota o inclui e destaca em
+  vermelho-claro os monólitos de 1 div ou mais deixados para trás.
+- O resultado exibe a soma dos preços possíveis incluídos e dos omitidos.
+  Não equivale a lucro garantido (mercado, runas necessárias e possibilidade de troca).
+- A busca tenta partir também de até quatro objetivos de alta pontuação; pode
+  ainda não alcançar tudo, devido ao terreno, alcance, warnings ou número de cargas.
+  Use busca de 10–15 s se uma rota melhor parecer possível.
+- Itens sem cotação ficam marcados 'sem preço'. Não são inventados valores.
+- O cache da liga é aceito por até 6 horas se a API ficar indisponível;
+  confira data, liga e razão div/ex exibidas. Nenhuma informação de personagem
+  ou coordenadas da expedição é enviada na consulta de preços.
+- A versão 1.0 pode alterar receitas e/ou os formatos do mercado, então
+  receitas ausentes do catálogo e categorias indisponíveis não serão precificadas.
+- A configuração de imunidades e perigos é ajustável à esquerda; selecione os
+  efeitos que sua build não tolera antes de gerar a rota.
+- Remnants: 0 significa que nenhum remnant convencional foi lido; não confunda com
+  monólitos. Monólitos são pontuados separadamente.
+- O contador real, terreno e alvos devem resolver; se não, não calcula no escuro.
+  Mudanças no monólito invalidam a rota e geram uma nova rota completa quando
+  Calcular automaticamente está ativo, mesmo se já houver explosivos colocados.
+  Nesse caso, remova e reposicione TODOS os explosivos conforme o aviso.
+
+ESCOPO E LIMITAÇÕES
+- Não contém o executável/radar principal, servidores web, auto-flask, atlas, loot
+  radar, hideout tracker, telemetria ou automação de teclado/mouse.
+- Biblioteca Core original reutilizada para compatibilidade de offsets e tipos:
+  contém código não utilizado de outras mecânicas, mas não é um aplicativo próprio.
+- A leitura de processo usa OpenProcess com direitos de leitura/consulta e a API pública
+  ReadProcessMemory. Não escreve no jogo, não injeta DLL, não usa driver e não possui
+  estratégias de ocultação/anti-cheat. Não precisa ser executado como administrador.
+- A leitura de entidades fica restrita à Grand Expedition; scan de mundo a cada
+  700 ms. Quando o jogo está em foco, a rota é atualizada até ~60 Hz. Busca com 1
+  thread por padrão e duração de 5 s, ajustável. Pode haver pausas curtas durante
+  leitura inicial/terreno/leitura de HUD, e uso de CPU durante o cálculo.
+- Não é aprovado pela GGG, nem livre de risco de banimento. Ler memória de um jogo
+  online para obter vantagem pode violar seus termos. Não há proteção garantida.
+- Esta edição foi compilada no Windows x64 com o SDK .NET 10.0.405.
+  Todos os testes C# incluídos passaram, e a criação da janela principal foi verificada.
+  O preço online e o comportamento no cliente não foram validados neste ambiente.
+  O código depende dos offsets da v0.21.0, que podem mudar após atualização do jogo.
+  Se monólitos/contador/terreno não aparecerem, envie uma foto e a mensagem de status.
+
+CORREÇÃO DO CONTADOR
+- Descoberta do painel do detonador aceita os índices variáveis da interface.
+- Validado no cliente Steam aberto: 15 explosivos e detonador confirmado.
+
+
+SUGESTÃO DE COMBINAÇÃO
+- Conecte ao jogo e mantenha Considerar preços ativado.
+- Abra Runeshape Combinations: a opção de maior valor total cotado recebe contorno e indicação ESCOLHER.
+- A comparação usa (quantidade x preço unitário / div-ex x Score/div) + prioridade da runa.
+  Os pesos das runas da janela principal são usados na escolha e na rota.
+- Dourado indica estimativa de runa ou comparação incompleta; laranja indica sugestão de corrupção.
+- Funciona com o mapa fechado, inclusive depois da detonação. A escolha é manual.
+- É valor estimado da recompensa; não desconta o custo das runas.
+
+RUNAS, CORRUPÇÃO, ALCANCE E CENÁRIO
+- A receita é identificada por nome e quantidade da recompensa no catálogo local.
+  Receitas ambíguas não ganham bônus de runa. Não é reconhecimento visual dos símbolos.
+- O slot dourado ainda não é lido automaticamente. A runa candidata no painel usa 50%
+  do peso como estimativa; não garante que essa runa será propagada.
+- Sem mercado, a sugestão usa apenas as runas e informa que é provisória.
+- Sugerir corrupção abaixo do score: padrão 30, zero desativa. Só sugere se todas
+  as receitas forem conhecidas e não faltarem preços quando o mercado estiver ativo.
+  A corrupção é manual e aleatória; não há previsão de resultado nem retorno garantido.
+- Mudanças em slots, runa âncora ou sua posição invalidam a rota e o slot dourado
+  informado anteriormente para o monólito. O recálculo usa todos os explosivos.
+- Monólitos com 7+ slots recebem bônus progressivo para o final. É preferência,
+  não ordem obrigatória: runas valiosas para o início e terreno também influenciam.
+- A busca agora tenta 100% do alcance e arredonda os pontos para dentro do limite.
+  Os bônus de raio/alcance são relidos periodicamente. A tela exibe raio e alcance usados.
+- Rota no cenário vem ativado: com o mapa fechado, exibe cruz, número da bomba,
+  linha da rota e círculo de explosão. O overlay não captura cliques.
+  A altura dos pontos usa o alvo lido mais próximo; confirme o alinhamento em declives.
+
+
+
+OTIMIZAÇÃO V0.4
+- Uma única instância por sessão do Windows evita overlays duplicados, inclusive entre pastas.
+- Busca por várias sequências de objetivos, candidatos que cobrem dois monólitos, busca genética e refinamento final.
+- Remoção de cargas redundantes e pequeno custo por carga. Cargas vazias não aumentam o bônus de monólitos grandes.
+- Alcance observado usa segmentos consecutivos ordenados pelo ID das cargas e é lembrado para o mesmo processo e área.
+- Esse alcance observado é um limite já comprovado, não a leitura direta do máximo exato.
+- A rota válida permanece durante atualizações não críticas; mudanças em monólitos ou geometria invalidam a rota antiga.
+- A coluna Avaliação e o mapa exibem sugestões de corrupção ou o motivo de uma avaliação incompleta.
+- A busca é heurística e tem tempo limitado; não certifica o ótimo global.
+
+
+
+ALCANCE AUTOMÁTICO V0.4.1
+- Ao conectar, identifica o cálculo de alcance do cliente e lê o modificador efetivo da área.
+- Não exige colocar bombas. Distingue a configuração de logbooks/Grand Expedition da expedição comum.
+- O campo Alcance mostra (cliente) quando a identificação e a leitura foram validadas.
+- Ao mudar o modificador de alcance, a rota é invalidada e recalculada com o valor novo.
+- Se uma atualização do jogo impedir a identificação, a interface mostra (estimativa) ou (observado).
+- A medição de cargas é apenas alternativa; o cálculo do cliente tem prioridade.
+
+
+
+RECOMPENSAS ESPECIAIS V0.4.2
+- Very Rare Unique item recebe bônus estratégico de 5000 pontos; Rare Unique Item recebe 1000.
+- Esse bônus vale na escolha de combinação e na rota, mesmo sem cotação; não é um preço de mercado.
+- Esses alvos recebem destaque dourado e PRIORIDADE ALTA e não geram sugestão de corrupção.
+- Descrições com markup do jogo são identificadas pelo nome visível, mesmo sem item específico no catálogo.
+- O alcance, terreno e perigos continuam limitando quais alvos podem entrar na rota.
+
+
+
+ESTABILIDADE DO OVERLAY V0.4.3
+- Atualização visual a cada 16 ms em vez de 80 ms, com o jogo em foco.
+- A leitura das combinações fica limitada a 5 vezes por segundo, independente do desenho da rota.
+- A troca entre mapa e cenário exige uma leitura consistente por 65 ms, evitando alternâncias isoladas.
+- A última projeção válida é preservada durante falhas breves; ao perder foco ou mudar de área os overlays são ocultados.
+- A janela do overlay só muda de tamanho se a área do jogo realmente mudar.
+
+
+
+RUNAS A EVITAR, TERRENO E BOMBAS V0.5
+- Pesos dos alvos / remnants > Runas / evitar: edita as 34 runas e salva os ajustes no perfil.
+- Positivo prioriza; zero é neutro; negativo penaliza a combinação inteira que contém a runa.
+- Ward começa em -100, editável. Bloquear / Não usar é uma opção separada, desligada por padrão.
+- Bloquear exclui as receitas correspondentes. Se todas as receitas do monólito estiverem bloqueadas, sua área de explosão é evitada pela rota.
+- Os pesos negativos valem também para alvos capturados incidentalmente, não apenas para a escolha exibida.
+- O limite de alcance do cliente continua sendo o mesmo; contornar obstáculos consome parte desse alcance.
+- Cada ligação agora é validada pelo comprimento do percurso caminhável, sem cortar cantos bloqueados.
+- As linhas no mapa e no cenário mostram os contornos. A lista de passos mostra Cabo: distância usada / alcance.
+- O total de explosivos acompanha aumentos e reduções confirmados em duas leituras do HUD; não retém o maior total histórico.
+- Bombas (0 = auto) permite limitar o orçamento usado pela busca; nunca excede o total detectado no jogo.
+- Alterações no total de bombas invalidam a rota antiga. Se já houver cargas colocadas, reposicione todas conforme o aviso.
+
+
+ATUALIZAÇÕES AUTOMÁTICAS V0.5.1
+- Repositório oficial: https://github.com/Edubgr/ExpeditionPath
+- Verifica o último release estável ao abrir e a cada hora, com opção de verificar manualmente.
+- Baixa automaticamente ExpeditionPather.exe e valida o SHA-256 publicado pelo GitHub.
+- Desconectado: instala e reinicia automaticamente. Conectado: aguarda fechar ou clicar Atualizar e reiniciar.
+- Mantém ExpeditionPather.exe.previous e preserva os perfis em LOCALAPPDATA\ExpeditionPather.
+- É necessário executar em pasta com permissão de escrita. Falhas de rede não impedem usar a versão atual.
+- Versões anteriores à v0.5.1 precisam ser substituídas manualmente uma vez.
+- O slot dourado continua com confirmação manual; esta versão não adiciona leitura automática da marca.
