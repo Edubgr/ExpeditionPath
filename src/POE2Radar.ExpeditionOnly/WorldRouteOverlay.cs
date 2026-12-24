@@ -11,6 +11,8 @@ internal sealed class WorldRouteOverlay : Form
     float radius;
     bool reposition;
     bool preview;
+    bool detailed;
+    int nextStep=1;
 
     public WorldRouteOverlay()
     {
@@ -29,7 +31,7 @@ internal sealed class WorldRouteOverlay : Form
         get { var cp = base.CreateParams; cp.ExStyle |= 0x20 | 0x08000000; return cp; }
     }
 
-    public void SetRoute(ExpeditionPlanner.PlanResult plan, POE2Radar.Core.Game.Vector3 detonator, float radiusGrid, float[] matrix, bool requiresReposition, bool isPreview)
+    public void SetRoute(ExpeditionPlanner.PlanResult plan, POE2Radar.Core.Game.Vector3 detonator, float radiusGrid, float[] matrix, bool requiresReposition, bool isPreview, int nextIndex, bool detailedMode)
     {
         route = plan;
         start = detonator;
@@ -37,6 +39,7 @@ internal sealed class WorldRouteOverlay : Form
         matrix.CopyTo(camera, 0);
         reposition = requiresReposition;
         preview = isPreview;
+        nextStep=nextIndex; detailed=detailedMode;
         Invalidate();
     }
 
@@ -68,9 +71,9 @@ internal sealed class WorldRouteOverlay : Form
             g.FillRectangle(backing, x - 6, 80, size.Width + 12, size.Height + 8);
             g.DrawString(warning, font, ink, x, 84);
         }
-        bool havePrevious = Project(start, out var previous);
-        var previousWorld = start;
-        foreach (var step in route.Steps)
+        var previousWorld = detailed?start:route.Steps.LastOrDefault(s=>s.Index<nextStep)?.World ?? start;
+        bool havePrevious = Project(previousWorld, out var previous);
+        foreach (var step in OverlayRouteWindow.Select(route.Steps,nextStep,detailed))
         {
             bool haveCenter = Project(step.World, out var center);
             if (step.LinkPath is { Count: > 1 } link)
@@ -91,7 +94,7 @@ internal sealed class WorldRouteOverlay : Form
             previousWorld = step.World;
             previous = center;
             havePrevious = haveCenter;
-            for (int i = 0; i < 48; i++)
+            for (int i = 0; i < (detailed || step.Index==nextStep?48:0); i++)
             {
                 var a = step.World; var b = step.World;
                 float angle = i * 2 * MathF.PI / 48, nextAngle = (i + 1) * 2 * MathF.PI / 48;
@@ -103,7 +106,7 @@ internal sealed class WorldRouteOverlay : Form
             g.DrawEllipse(centerPen, center.X - 8, center.Y - 8, 16, 16);
             g.DrawLine(centerPen, center.X - 13, center.Y, center.X + 13, center.Y);
             g.DrawLine(centerPen, center.X, center.Y - 13, center.X, center.Y + 13);
-            string label = (preview ? "Prévia " : "Bomba ") + step.Index;
+            string label = (preview ? "Prévia " : detailed?"Bomba ":"") + step.Index;
             var size = g.MeasureString(label, font);
             g.FillRectangle(backing, center.X - size.Width / 2 - 3, center.Y - size.Height - 16, size.Width + 6, size.Height + 2);
             g.DrawString(label, font, ink, center.X - size.Width / 2, center.Y - size.Height - 15);

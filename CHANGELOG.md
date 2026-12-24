@@ -1,5 +1,17 @@
 # Histórico
 
+## 0.6.0
+
+- Detecta o estado já corrompido e avalia somente a receita imposta pelo cliente, sem sugerir escolhas indisponíveis ou nova corrupção.
+- Tema escuro e ajustes avançados recolhidos; overlay discreto com próximas três posições e um círculo.
+- Leitura automática de um ou mais slots dourados, validada no jogo, na estação e no painel de receitas.
+- Relevância marginal de propagação por runa: após confirmação, repetições não recebem bônus; tentativas não confirmadas têm relevância decrescente.
+- Seleção de receitas considera o prefixo da rota e pode priorizar uma runa diferente após obter a anterior.
+- Rare Unique, Unique Belt e 5x Random Currency têm peso secundário baixo; Very Rare Unique conserva a superprioridade.
+- Runas garantidas são contabilizadas individualmente e sem bônus duplicado por repetição.
+- Corrupção/rerrolagem passa a seguir regras de tamanho, runas úteis, recompensas protegidas e qualidade da leitura, com motivo visível.
+- Referência permanente do farm registrada em FARM_RULES.md com o vídeo indicado pelo usuário.
+
 ## 0.5.5
 
 - Adiciona baús Currency aos objetivos de busca e aumenta sua prioridade após cobrir os monólitos desejados (×3 editável).

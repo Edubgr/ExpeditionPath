@@ -1,4 +1,4 @@
-EXPEDITION PATHER v0.5 — edição independente (mercado + pesos e labels)
+EXPEDITION PATHER v0.6.0 — tema escuro, propagação garantida e farm Fubgun
 Windows x64 | Base: Sikaka/POE2Radar v0.21.0, commit b945aff40651cc6676e6fd2970458da106d6bbf5
 Código-base MIT; consulte LICENSE.
 
@@ -242,3 +242,22 @@ CURRENCY APÓS REMNANTS E PESOS DE RARIDADE V0.5.5
 - Buffs só beneficiam loot da mesma explosão ou de explosões posteriores. Se não houver loot afetado restante, o buff não rende pontos por si só.
 - Ajustes antigos da categoria Rarity são preservados nas novas categorias quando ainda não há pesos específicos.
 - Referência dos tipos de buff: https://poe2db.tw/us/Expedition
+
+TEMA ESCURO, COROAS E CORRUPÇÃO V0.6.0
+- Overlay discreto por padrão: próximas três posições, só um círculo e números curtos. Overlay detalhado restaura a visualização completa.
+- A janela e a edição dos pesos usam tema escuro. Configurações e detalhes ficam recolhidos por padrão.
+- Slots dourados lidos automaticamente na estação e nas linhas de Runeshape Combinations; casos de um e dois slots foram comparados com as coroas no jogo.
+- A garantia refere-se às runas douradas da combinação sugerida: escolha essa combinação no jogo. Não basta ter a runa em outro slot da receita.
+- Todas as runas seguem os pesos do preset, considerando o ganho marginal de propagação. As coroas confirmam o resultado; sem leitura das coroas, a estimativa considera um slot base e 25% de chance de um slot extra (seleção uniforme). Pesos negativos e bloqueios permanecem válidos.
+- Várias runas garantidas são avaliadas individualmente, sem repetir o bônus da mesma runa em remnants seguintes.
+- Corrupção/rerrolagem: proteger runas úteis, recompensas de pelo menos 1 div e Very Rare Unique; manter 7+ slots para o final; sugerir rerrolar até 5 slots fracos.
+- A sugestão mostra o motivo; não gasta Liquid Verisium nem escolhe receitas automaticamente. Não prevê o resultado aleatório.
+- Após mudar a coroa ou as runas, a rota inteira é revisada com aviso para reposicionar as bombas.
+- Consulte FARM_RULES.md para o vídeo indicado pelo usuário, as fontes consultadas e as regras permanentes do farm.
+- Estado já corrompido detectado diretamente no cliente, inclusive ao conectar depois da corrupção.
+- Depois de corrompido, só a receita fixada é avaliada. O identificador da receita determina a recompensa; as runas reais são lidas ao vivo.
+- Não sugere escolher outra receita nem corromper novamente. Se faltar a leitura da receita fixa, informa isso e evita especular sobre alternativas.
+
+- Repetições não acumulam o efeito da mesma runa. Após uma garantia no prefixo da rota, o novo peso de propagação dessa runa é zero.
+- A receita sugerida pode mudar ao longo da rota para priorizar runas ainda não propagadas; uma receita corrompida permanece fixa.
+- Rare Unique, Unique Belt e 5x Random Currency recebem apenas 1 ponto secundário. Very Rare Unique mantém bônus estratégico de 5000. Esses pontos não são cotações.

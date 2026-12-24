@@ -31,9 +31,11 @@ não possuir um release. O workflow também pode ser executado manualmente em Ac
 
 ## Limitações atuais
 
-O slot dourado de propagação ainda é confirmado manualmente na tabela. Sem essa
-confirmação, a pontuação da runa é estimada. Atualizações do jogo podem alterar a
-leitura de dados; consulte `LEIA-ME.txt` para os detalhes das funções existentes.
+A partir da v0.6.0, os slots dourados são lidos automaticamente. A garantia vale
+para as runas nos slots dourados da combinação sugerida; escolha essa combinação
+no jogo. Quando a leitura não é confirmada, o programa identifica a estimativa.
+Atualizações do jogo podem alterar esses dados. As regras de farm e suas fontes
+estão em [FARM_RULES.md](FARM_RULES.md).
 
 ## Licença
 

@@ -69,6 +69,23 @@ public sealed class RuneMonolithCatalog
             (areaLevel <= 0 || rec.maxLevel <= 0 || areaLevel >= rec.minLevel && areaLevel <= rec.maxLevel))
         .Select(ToOffer).ToArray();
 
+    /// <summary>A corrupted remnant has one imposed recipe; never substitute a more profitable alternative.</summary>
+    public IReadOnlyList<Offer> Offers(Poe2Live.MonolithState state,int areaLevel)
+    {
+        if(!state.IsCorrupted)return Offers(state.AnchorIdx,state.AnchorPos,state.HoleCount,state.IsUnique,areaLevel);
+        if(string.IsNullOrWhiteSpace(state.FixedRecipeRunes))return Array.Empty<Offer>();
+        if(!string.IsNullOrWhiteSpace(state.FixedRecipeId))
+        {
+            int liveSize=state.FixedRecipeRunes.Split(" · ",StringSplitOptions.RemoveEmptyEntries).Length;
+            var fixedRows=_recipes.Where(recipe=>recipe.id==state.FixedRecipeId && recipe.size==liveSize && liveSize<=state.HoleCount).ToArray();
+            return fixedRows.Length==1 ? new[]{ToOffer(fixedRows[0]) with {Runes=state.FixedRecipeRunes}} : Array.Empty<Offer>();
+        }
+        var matches=_recipes.Where(rec=>rec.size<=state.HoleCount &&
+            (areaLevel<=0 || rec.maxLevel<=0 || areaLevel>=rec.minLevel && areaLevel<=rec.maxLevel))
+            .Select(ToOffer).Where(offer=>offer.Runes.Equals(state.FixedRecipeRunes,StringComparison.OrdinalIgnoreCase)).Distinct().ToArray();
+        return matches.Length==1?matches:Array.Empty<Offer>();
+    }
+
     /// <summary>The recipes a monolith offers. <paramref name="isUnique"/> true selects the anchor-less
     /// "all size&lt;=N" branch; an unresolved or invalid anchor on an ordinary monolith returns no recipes.
     /// <paramref name="areaLevel"/> &lt;= 0 disables level gating (offers every tier).</summary>
@@ -178,6 +195,7 @@ public sealed class RuneMonolithCatalog
 
     private sealed class Recipe
     {
+        public string id { get; set; } = "";
         public int size { get; set; }
         public List<int>? runeIdx { get; set; }
         public List<string>? runes { get; set; }

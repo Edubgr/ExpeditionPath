@@ -32,7 +32,7 @@ public sealed class Poe2Runeforge
 
     /// <summary>One visible reward row: parsed count + name, and its SCREEN-space rect (already scaled
     /// for the given window size). Price lookup + drawing happen overlay-side.</summary>
-    public readonly record struct RuneReward(int Count, string Name, float X, float Y, float W, float H);
+    public readonly record struct RuneReward(int Count, string Name, float X, float Y, float W, float H, ushort GuaranteedMask=0);
 
     /// <summary>True on the last <see cref="ReadRewards"/> call the panel was open + resolved.</summary>
     public bool PanelOpen { get; private set; }
@@ -74,8 +74,12 @@ public sealed class Poe2Runeforge
             if (string.IsNullOrEmpty(raw)) continue;
             ParseNameCount(raw, out var count, out var name);
             if (!TryScreenRect(row, scroll, winW, winH, out var pos, out var size)) continue;
-            result.Add(new RuneReward(count, name, pos.X, pos.Y, size.X, size.Y));
+            // The client copies the station propagation indices to each rendered recipe row.
+            // Native row updater 0x778F80 consumes this vector; crowns 1/4 validated live.
+            ushort goldMask=ExpeditionGoldSlots.Read(_reader,row+0x5F0,10);
+            result.Add(new RuneReward(count, name, pos.X, pos.Y, size.X, size.Y,goldMask));
         }
+        PanelOpen=result.Count>0;
         return result;
     }
 
@@ -99,7 +103,7 @@ public sealed class Poe2Runeforge
                 if ((flags & ~visibleMask) != target) continue;
                 var visible = (flags & visibleMask) != 0;
                 if (visible != wantVisible) continue;
-                if (step == Poe2.Runeforge.GateStep && !visible) continue;  // panel-open gate
+                if (step == Poe2.Runeforge.GateStep && (!visible || !HierarchicallyVisible(child))) continue;
                 var deeper = Walk(child, step + 1);
                 if (deeper != 0)
                 {
@@ -216,6 +220,17 @@ public sealed class Poe2Runeforge
     private bool Visible(nint el)
         => _reader.TryReadStruct<uint>(el + Poe2.UiElement.Flags, out var f)
            && (f & (1u << Poe2.UiElement.FlagVisibleBit)) != 0;
+
+    private bool HierarchicallyVisible(nint element)
+    {
+        var visited=new HashSet<nint>();
+        while(element!=0 && visited.Count<64)
+        {
+            if(!visited.Add(element) || !Visible(element))return false;
+            element=Ptr(element+Poe2.UiElement.Parent);
+        }
+        return element==0;
+    }
 
     private bool Children(nint el, out nint first, out long n)
     {

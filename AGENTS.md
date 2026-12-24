@@ -11,5 +11,12 @@ releases existentes: use uma versão nova.
 Validação local: `pwsh -File scripts/Package.ps1`.
 Preserve LICENSE e os créditos originais. Não publique bin/obj, ferramentas de
 diagnóstico com dumps de memória, caches, preferências pessoais ou credenciais.
-Não alegue detecção automática de slot dourado até validá-la no jogo; a v0.5.1
-ainda depende da confirmação manual desse slot.
+Siga [FARM_RULES.md](FARM_RULES.md) para este farm, conforme solicitado pelo usuário.
+Na v0.6.0, os slots dourados foram validados no jogo: vetor int na estação +0x40
+(separado da âncora +0x3c) e vetor copiado para a linha de receita +0x5f0.
+Casos observados: slot 2 e slots 1/4, comparados visualmente às coroas. Preserve
+as validações de leitura; quando não houver confirmação, use estimativa explícita.
+Corrupção validada no cliente em +0x5c (byte). +0x60 é a receita selecionada,
+fixada apenas quando a flag de corrupção é verdadeira. Resolva pelo ID da receita
+e use sua sequência de runas lida ao vivo, sem assumir que o catálogo antigo tem
+exatamente as mesmas runas. Nunca ofereça escolhas ou rerrolagem após corrupção.

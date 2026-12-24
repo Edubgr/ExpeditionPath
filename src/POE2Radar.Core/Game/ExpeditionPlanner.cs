@@ -114,7 +114,11 @@ public static class ExpeditionPlanner
         double MonolithEx = 0,
         string Note = "",
         IReadOnlyList<NumVec2>? LinkPath = null,
-        float TravelDistance = 0);
+        float TravelDistance = 0,
+        IReadOnlyList<MonolithDecision>? Monoliths=null);
+
+    public sealed record MonolithDecision(uint Id,string Label,double ValueEx,string Rune,double RuneScore,
+        IReadOnlyDictionary<string,double> PreviousRuneChances);
 
     public sealed record PlanResult(
         IReadOnlyList<PlannedStep> Steps,
@@ -154,7 +158,12 @@ public static class ExpeditionPlanner
         ulong RuneBit = 0,
         double RuneWeight = 0,
         int RuneSlots = 0,
-        bool IsCurrency = false);
+        bool IsCurrency = false,
+        IReadOnlyList<(ulong Bit,double Weight,double Chance)>? PropagationRunes=null,
+        IReadOnlyList<CompiledVariant>? Variants=null,uint TargetId=0);
+
+    private sealed record CompiledVariant(double BaseWeight,double ValueEx,string Label,string Rune,
+        IReadOnlyList<(ulong Bit,double Weight,double Chance)> Runes);
 
     private readonly record struct HighValueGoal(NumVec2 Grid, double Weight, int LootIdx);
 
@@ -170,6 +179,7 @@ public static class ExpeditionPlanner
         public required int MonolithCount;
         public required WarningPin[] Warnings;
         public required (NumVec2 Grid, float Z)[] ZSamples;
+        public required string[] RuneNames;
         public required float Radius;
         public required float RadiusSq;
         public required float Range;
@@ -349,6 +359,18 @@ public static class ExpeditionPlanner
         var loot = new List<CompiledLoot>(snap.Targets.Count + 16);
         var highGoals = new List<HighValueGoal>();
         var runeBits = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+        List<(ulong Bit,double Weight,double Chance)> CompileRunes(IReadOnlyList<ExpeditionRunePriority.Contribution>? source)
+        {
+            var result=new List<(ulong Bit,double Weight,double Chance)>();
+            foreach(var rune in source ?? Array.Empty<ExpeditionRunePriority.Contribution>())
+            {
+                if(!double.IsFinite(rune.Weight) || rune.Weight<=0 || rune.Probability<=0)continue;
+                if(!runeBits.TryGetValue(rune.Rune,out ulong runeBit) && runeBits.Count<64)
+                { runeBit=1UL<<runeBits.Count; runeBits[rune.Rune]=runeBit; }
+                if(runeBit!=0)result.Add((runeBit,rune.Weight,Math.Clamp(rune.Probability,0,1)));
+            }
+            return result;
+        }
         foreach (var t in snap.Targets)
         {
             zSamples.Add((t.Grid, t.World.Z));
@@ -364,11 +386,16 @@ public static class ExpeditionPlanner
                     }
                     double w = t.ValueEx * Math.Max(0f, cfg.MonolithExWeight) +
                         Math.Max(0f, cfg.MonolithBaseScore) + Math.Max(0f, cfg.RuneSlotScore) * Math.Max(0, t.RuneSlots) +
-                        (double.IsFinite(t.PriorityBonus) ? Math.Max(0, t.PriorityBonus) : 0) -
+                        (double.IsFinite(t.PriorityBonus) ? Math.Max(0, t.PriorityBonus) : 0) + Math.Max(0,t.SecondaryScore) -
                         (double.IsFinite(t.RunePenalty) ? Math.Max(0,t.RunePenalty) : 0);
                     var runeWeight = double.IsFinite(t.RuneWeight) ? Math.Max(0.0, t.RuneWeight) : 0.0;
                     ulong bit = 0;
-                    if (runeWeight > 0 && !string.IsNullOrWhiteSpace(t.RuneName))
+                    var guaranteed=CompileRunes(t.PropagationRunes);
+                    var variants=t.RecipeChoices?.Where(choice=>!choice.Blocked).Select(choice=>new CompiledVariant(
+                        choice.Exalted*Math.Max(0,cfg.MonolithExWeight)+Math.Max(0,cfg.MonolithBaseScore)+
+                        Math.Max(0,cfg.RuneSlotScore)*Math.Max(0,t.RuneSlots)+choice.PriorityBonus+choice.SecondaryScore-choice.RunePenalty,
+                        choice.Exalted,$"{choice.Count}x {choice.Reward}",choice.Rune.Rune,CompileRunes(choice.Rune.PropagationRunes))).ToArray();
+                    if (guaranteed.Count==0 && runeWeight > 0 && !string.IsNullOrWhiteSpace(t.RuneName))
                     {
                         if (!runeBits.TryGetValue(t.RuneName, out bit) && runeBits.Count < 64)
                         {
@@ -380,7 +407,7 @@ public static class ExpeditionPlanner
                     {
                         int idx = loot.Count;
                         loot.Add(new CompiledLoot(idx, t.Grid.X, t.Grid.Y, false, false, true, w, t.ValueEx, t.Label,
-                            bit, runeWeight, t.RuneSlots));
+                            bit, runeWeight, t.RuneSlots,PropagationRunes:guaranteed.Count>0?guaranteed:null,Variants:variants,TargetId:t.Id));
                         if (w + runeWeight > 0.01 && (t.ValueEx >= 8.0 || cfg.MonolithBaseScore > 0 || runeWeight > 0 || t.PriorityBonus > 0))
                             highGoals.Add(new HighValueGoal(t.Grid, w + runeWeight, idx));
                     }
@@ -466,6 +493,7 @@ public static class ExpeditionPlanner
             MonolithCount = loot.Count(item => item.IsMonolith),
             Warnings = warnings.ToArray(),
             ZSamples = zSamples.ToArray(),
+            RuneNames=runeBits.OrderBy(pair=>System.Numerics.BitOperations.TrailingZeroCount(pair.Value)).Select(pair=>pair.Key).ToArray(),
             Radius = radius,
             RadiusSq = radius * radius,
             Range = range,
@@ -491,17 +519,44 @@ public static class ExpeditionPlanner
         return true;
     }
 
-    private static double MonolithScore(CompiledLoot item, Env env, int step, int length, ref ulong seenRunes)
+    private static double RuneGain(IReadOnlyList<(ulong Bit,double Weight,double Chance)> runes,Span<double> seen)
     {
-        // A useful new rune is more valuable early; duplicate candidates do not earn the bonus.
-        double progress = step / (double)Math.Max(1, length - 1);
-        double score = item.BaseWeight + env.LateLargeSlotScore * Math.Max(0, item.RuneSlots - 6) * progress;
-        if (item.RuneBit != 0 && (seenRunes & item.RuneBit) == 0)
-        {
-            seenRunes |= item.RuneBit;
-            score += item.RuneWeight * (1 - 0.75 * progress);
-        }
+        double score=0;
+        foreach(var rune in runes)score+=rune.Weight*RunePropagation.Marginal(seen[System.Numerics.BitOperations.TrailingZeroCount(rune.Bit)],rune.Chance);
         return score;
+    }
+
+    private static double MonolithScore(CompiledLoot item, Env env, int step, int length, Span<double> seenRunes,out CompiledVariant? selected)
+    {
+        double progress=step/(double)Math.Max(1,length-1);
+        double early=1-.75*progress;
+        double score=item.BaseWeight;
+        selected=null;
+        IReadOnlyList<(ulong Bit,double Weight,double Chance)>? runes=item.PropagationRunes;
+        if(item.Variants is {Count:>0} variants)
+        {
+            score=double.NegativeInfinity;
+            foreach(var variant in variants)
+            {
+                double candidate=variant.BaseWeight+RuneGain(variant.Runes,seenRunes)*early;
+                if(candidate>score){score=candidate;selected=variant;}
+            }
+            runes=selected!.Runes;
+        }
+        else if(runes is not null)score+=RuneGain(runes,seenRunes)*early;
+        else if(item.RuneBit!=0)
+        {
+            int index=System.Numerics.BitOperations.TrailingZeroCount(item.RuneBit);
+            score+=item.RuneWeight*(1-seenRunes[index])*early;
+            seenRunes[index]=1;
+        }
+        if(runes is not null)
+            foreach(var rune in runes)
+            {
+                int index=System.Numerics.BitOperations.TrailingZeroCount(rune.Bit);
+                seenRunes[index]=RunePropagation.After(seenRunes[index],rune.Chance);
+            }
+        return score+env.LateLargeSlotScore*Math.Max(0,item.RuneSlots-6)*progress;
     }
 
     private static double ScoreFast(List<NumVec2> path, Env env, bool[] relicHit, bool[] lootHit)
@@ -519,7 +574,8 @@ public static class ExpeditionPlanner
         Array.Clear(lootHit);
         double score = -path.Count * env.ExplosiveCost;
         bool poisoned = false;
-        ulong seenRunes = 0;
+        Span<double> seenRunes = stackalloc double[64];
+        seenRunes.Clear();
         int warningsHit = 0;
         int monolithsSeen = 0;
         double mMult = 1.0, mInc = 0.0, cMult = 1.0, cInc = 0.0, runicDup = 1.0;
@@ -564,7 +620,7 @@ public static class ExpeditionPlanner
                     var item = loot[i];
                     if (item.IsMonolith)
                     {
-                        score += MonolithScore(item, env, monolithsSeen, env.MonolithCount, ref seenRunes);
+                        score += MonolithScore(item, env, monolithsSeen, env.MonolithCount, seenRunes,out _);
                         newMonoliths++;
                     }
                     else if (item.IsMonster)
@@ -587,7 +643,8 @@ public static class ExpeditionPlanner
         var steps = new List<PlannedStep>(path.Count);
         double runningScore = 0.0, totalMonoEx = 0.0;
         bool poisoned = false;
-        ulong seenRunes = 0;
+        Span<double> seenRunes = stackalloc double[64];
+        seenRunes.Clear();
         int totalWarn = 0;
         int monolithsSeen = 0;
         double mMult = 1.0, mInc = 0.0, cMult = 1.0, cInc = 0.0, runicDup = 1.0;
@@ -599,6 +656,7 @@ public static class ExpeditionPlanner
             int newCurrency = 0;
             double stepMonoEx = 0.0;
             var notes = new List<string>(2);
+            var decisions=new List<MonolithDecision>();
 
             for (int i = 0; i < env.Relics.Length; i++)
             {
@@ -636,12 +694,18 @@ public static class ExpeditionPlanner
                         var item = env.Loot[i];
                         if (item.IsMonolith)
                         {
-                            local += MonolithScore(item, env, monolithsSeen, env.MonolithCount, ref seenRunes);
+                            var before=new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase);
+                            for(int runeIndex=0;runeIndex<env.RuneNames.Length;runeIndex++)before[env.RuneNames[runeIndex]]=seenRunes[runeIndex];
+                            local += MonolithScore(item, env, monolithsSeen, env.MonolithCount, seenRunes,out var selected);
                             newMonoliths++;
-                            stepMonoEx += item.ValueEx;
-                            totalMonoEx += item.ValueEx;
-                            notes.Add(item.ValueEx > 0 ? $"{Math.Round(item.ValueEx)} ex {item.Label}" :
-                                (string.IsNullOrEmpty(item.Label) ? "Monolith" : item.Label));
+                            double value=selected?.ValueEx??item.ValueEx;
+                            string label=selected?.Label??item.Label;
+                            stepMonoEx += value; totalMonoEx += value;
+                            double marginal=0;
+                            foreach(var rune in selected?.Runes ?? item.PropagationRunes ?? Array.Empty<(ulong Bit,double Weight,double Chance)>())
+                                marginal+=rune.Weight*RunePropagation.Marginal(before.GetValueOrDefault(env.RuneNames[System.Numerics.BitOperations.TrailingZeroCount(rune.Bit)]),rune.Chance);
+                            decisions.Add(new(item.TargetId,label,value,selected?.Rune??item.Label,marginal,before));
+                            notes.Add(value>0?$"{Math.Round(value)} ex {label}":string.IsNullOrEmpty(label)?"Monolith":label);
                         }
                         else if (item.IsMonster)
                             local += item.BaseWeight * monFactor * (item.IsRunic ? runicDup : 1.0);
@@ -662,7 +726,7 @@ public static class ExpeditionPlanner
             float travel = 0;
             for (int i=1;i<link.Count;i++) travel += NumVec2.Distance(link[i-1],link[i]);
             steps.Add(new PlannedStep(p + 1, pt, env.ToWorld(pt), local, runningScore, newRel, newLoot, stepWarn,
-                stepMonoEx, notes.Count > 0 ? string.Join(" + ", notes) : "", link, travel));
+                stepMonoEx, notes.Count > 0 ? string.Join(" + ", notes) : "", link, travel,decisions));
         }
 
         return new PlanResult(steps, runningScore, totalWarn, iterations, elapsedMs, running, env.Warnings, totalMonoEx);

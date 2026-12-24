@@ -13,9 +13,9 @@ var offers = new RuneMonolithCatalog.Offer[] {
     new("Reward B", 1, 3, "Fire · Death · Opulent", "")
 };
 var estimated = ExpeditionRunePriority.Choose(offers, weights, 3);
-Check(estimated.Rune == "Opulent" && estimated.Weight == 50 && !estimated.VerifiedSlot, "Estimated rune is discounted");
+Check(estimated.Rune == "Opulent" && Math.Abs(estimated.Weight-161*RunePropagation.UnknownSlotsChance(1,3,.25))<.000001 && !estimated.VerifiedSlot, "Unconfirmed propagation uses a per-remnant extra-slot estimate, never 25 percent per rune");
 var verified = ExpeditionRunePriority.Choose(offers, weights, 3, 2);
-Check(verified.Rune == "Power" && verified.Weight == 80 && verified.VerifiedSlot, "Verified gold slot constrains rune");
+Check(verified.Rune == "Power" && verified.Weight == 80 && verified.VerifiedSlot, "Verified gold slot constrains rune and receives the confirmed propagation priority");
 Check(Poe2Expedition.IsPreparingGrandExpedition(true, true, false, 15, 15, 0), "Buried monolith is eligible");
 Check(!Poe2Expedition.IsPreparingGrandExpedition(true, true, true, 15, 0, 15), "Detonated encounter is excluded");
 Check(!Poe2Expedition.IsPreparingGrandExpedition(true, true, false, 15, -1, 0), "Unknown counter is excluded");
@@ -117,7 +117,7 @@ IReadOnlyList<RuneMonolithCatalog.Offer> PanelRecipes(Poe2Runeforge.RuneReward r
     [new(row.Name, 1, 2, row.Name == "Rune reward" ? "Fire · Opulent" : "Fire · Cold", "")];
 double? BalancedPrice(string name) => name == "Rune reward" ? 10 : 30;
 var runeBalanced = RuneshapeRecommendation.Choose(balancedRows, BalancedPrice, weights, PanelRecipes, 0.5);
-Check(runeBalanced is { RowIndex: 0, Rune: "Opulent", RuneWeight: 50, Score: 55 },
+Check(runeBalanced is { RowIndex: 0, Rune: "Opulent" } && Math.Abs(runeBalanced.RuneWeight-101*.625)<.000001 && Math.Abs(runeBalanced.Score-runeBalanced.RuneWeight-5)<.000001,
     "Strong candidate rune can outweigh a slightly more valuable reward");
 Check(RuneshapeRecommendation.Choose(balancedRows, BalancedPrice, weights, PanelRecipes, 5)?.RowIndex == 1,
     "Increasing Score per divine can favor reward value over rune priority");
@@ -219,9 +219,9 @@ var rareRecipes = RuneMonolithCatalog.Instance.RecipesForReward("Rare Unique Ite
 Check(veryRareRecipes.Count == 1 && rareRecipes.Count == 1,
     "Reward descriptions with rarity markup match visible rare-unique panel rows");
 Check(ExpeditionSpecialReward.Bonus("", "Very Rare [Rarity|Unique] item") == 5000 &&
-    ExpeditionSpecialReward.Bonus("", "Rare [Rarity|Unique] Item") == 1000 &&
+    ExpeditionSpecialReward.Bonus("", "Rare [Rarity|Unique] Item") == 0 &&
     ExpeditionSpecialReward.Bonus("", "[Rarity|Unique] Helmet") == 0,
-    "Very rare and rare unique categories receive distinct priority without boosting every unique");
+    "Only Very Rare Unique retains the special bonus; Rare Unique has no extra priority");
 var specialOffers = new[] { marketOffers[1], veryRareRecipes[0] };
 var specialChoice = ExpeditionRewardValue.Choose(specialOffers, weights, 9, 0, MarketPrice, 2.5);
 Check(specialChoice.Reward == "Very Rare Unique item" && specialChoice.PriorityBonus == 5000 && specialChoice.Exalted == 0,
@@ -415,4 +415,103 @@ var raritySearch = raritySnapshot with {Remnants=new[]{new Poe2Expedition.Remnan
 var rarityPlan = await ExpeditionPlanner.SolveAsync(raritySearch,null,currencyConfig,radiusOverride:5,rangeOverride:50);
 Check(rarityPlan.Steps.Count==2 && rarityPlan.Steps[0].NewRemnants==1 && rarityPlan.Steps[1].Note.Contains("Currency"),
     "The search actively seeks a useful rarity buff before the currency chest instead of relying on a random walk");
+Check(ExpeditionGoldSlots.Decode(new[]{1},7)==2 && ExpeditionGoldSlots.Decode(new[]{0,3},4)==9,
+    "Live-validated crown indices decode separately from the anchor, including multiple gold slots");
+Check(ExpeditionGoldSlots.Decode(new[]{4},4)==0 && ExpeditionGoldSlots.Decode(new[]{-1},4)==0 && ExpeditionGoldSlots.Decode(new[]{0,0},4)==0,
+    "Invalid or duplicate propagation indices never create a guarantee");
+var confirmedOffer=new RuneMonolithCatalog.Offer("Confirmed",1,4,"Power · Fire · Ward · Death","");
+var confirmedRunes=ExpeditionRunePriority.Choose(new[]{confirmedOffer},weights,4,guaranteedMask:9);
+Check(confirmedRunes.VerifiedSlot && confirmedRunes.GuaranteedNames=="Power + Death" && confirmedRunes.Weight==140 && confirmedRunes.PropagationRunes?.Count(r=>r.Probability>0)==2,
+    "Both guaranteed runes receive their configured tier priority, excluding higher/lower runes outside the crowns");
+var confirmedWard=ExpeditionRunePriority.Choose(new[]{new RuneMonolithCatalog.Offer("Avoid",1,2,"Ward · Opulent","")},weights,2,guaranteedMask:1);
+Check(confirmedWard.VerifiedSlot && confirmedWard.Rune=="Ward" && confirmedWard.Weight==0,
+    "A guaranteed negative rune is identified but never earns a positive propagation bonus");
+var guaranteedOpulent=ExpeditionRunePriority.Choose(new[]{new RuneMonolithCatalog.Offer("Rich",1,2,"Fire · Opulent","")},weights,2,guaranteedMask:2);
+Check(guaranteedOpulent.Weight==100 && guaranteedOpulent.Weight>confirmedRunes.PropagationRunes!.First(r=>r.Rune=="Power").Weight,
+    "Guaranteed tiers keep Opulent above Power without restricting guarantees to Opulent alone");
+var confirmedA=opulent with {RuneName="Power + Death",RuneWeight=420,RuneSlots=0,PropagationRunes=confirmedRunes.PropagationRunes};
+var confirmedB=power with {RuneName="Death + Bond",RuneWeight=360,RuneSlots=0,PropagationRunes=new[]{new ExpeditionRunePriority.Contribution("Death",180),new ExpeditionRunePriority.Contribution("Bond",180)}};
+var confirmedConfig=new ExpeditionPlanner.Config {MonolithBaseScore=0,RuneSlotScore=0,LateLargeSlotScore=0};
+double ConfirmedScore(Poe2Expedition.Target second) => ExpeditionPlanner.Evaluate(snapshot with {Targets=new[]{confirmedA,second}},null,confirmedConfig,new[]{a,b},radiusOverride:12,rangeOverride:90).TotalScore;
+Check(Math.Abs(ConfirmedScore(confirmedB)-ConfirmedScore(confirmedB with {RuneName="Bond",RuneWeight=180,PropagationRunes=new[]{new ExpeditionRunePriority.Contribution("Bond",180)}}))<.000001,
+    "Overlapping multi-rune guarantees count each propagated rune once, never the combined label as a new rune");
+var guaranteedRows=new[]{new Poe2Runeforge.RuneReward(1,"Confirmed",0,0,1,1,9)};
+Check(RuneshapeRecommendation.Choose(guaranteedRows,null,weights,_=>new[]{confirmedOffer},0)?.GuaranteedRune==true,
+    "The combinations panel applies the gold slots read directly from its recipe row");
+var goodConfirmed=new RuneshapeRecommendation.Choice(0,0,1,Rune:"Opulent",RuneWeight:300,Score:300,GuaranteedRune:true,ConfiguredRuneWeight:100);
+Check(!ExpeditionCorruption.Assess(goodConfirmed,4,2000,true,310,true).Suggest,
+    "A valuable guaranteed rune is protected even when the reward is unpriced and the generic threshold is high");
+Check(!ExpeditionCorruption.Assess(goodConfirmed with {RunePenalty=100,Score=200},4,30,false,310,true).Suggest,
+    "A soft negative preference cannot force rerolling a still strongly positive guaranteed rune");
+var weakChoice=new RuneshapeRecommendation.Choice(0,1,0,Rune:"Fire",RuneWeight:.5,Score:50,ConfiguredRuneWeight:1);
+Check(ExpeditionCorruption.Assess(weakChoice,5,30,true,310,true).Suggest &&
+    !ExpeditionCorruption.Assess(weakChoice,7,2000,true,310,true).Suggest,
+    "Farming rules reroll weak small remnants while preserving large remnants for the end");
+Check(!ExpeditionCorruption.Assess(weakChoice with {Exalted=310},4,2000,true,310,true).Suggest &&
+    !ExpeditionCorruption.Assess(weakChoice with {PriorityBonus=5000},4,2000,true,310,true).Suggest,
+    "One-divine rewards and Very Rare Unique priorities remain protected");
+Check(!ExpeditionCorruption.Assess(weakChoice with {UnpricedCount=1},4,30,true,310,true).Suggest &&
+    !ExpeditionCorruption.Assess(weakChoice with {UnknownRuneCount=1},4,30,false,310,true).Suggest,
+    "Missing prices or ambiguous recipes delay corruption instead of inventing a favorable reroll");
+Check(ExpeditionCorruption.Assess(null,4,30,true,310,true,allBlocked:true).Suggest,
+    "All blocked combinations receive a reroll suggestion with an explicit reason");
+var threeStepWindow=OverlayRouteWindow.Select(refinedCrossing.Steps,2,false);
+Check(threeStepWindow.Count==2 && threeStepWindow[0].Index==2 && OverlayRouteWindow.Select(refinedCrossing.Steps,4,false).Count==0 &&
+    OverlayRouteWindow.Select(refinedCrossing.Steps,2,true).Count==refinedCrossing.Steps.Count,
+    "Compact overlays start at the next bomb, stop at the end, and preserve the optional full route");
+var corruptedState=new Poe2Live.MonolithState(true,4,28,2,false,true,6,true,
+    "Adaptive · Rebirth · Soul · Fire","4SlotSwiftAlloy1");
+var lockedOffers=RuneMonolithCatalog.Instance.Offers(corruptedState,81);
+Check(lockedOffers.Count==1 && lockedOffers[0].Name=="Swift Alloy" && lockedOffers[0].Runes==corruptedState.FixedRecipeRunes,
+    "A corrupted remnant resolves its actual recipe ID and live rune sequence, including changed runes");
+var fixedReward=ExpeditionRewardValue.Choose(lockedOffers,weights,4,0,name=>name=="Swift Alloy"?1:1000000,1,guaranteedMask:6);
+Check(fixedReward.Reward=="Swift Alloy" && fixedReward.Exalted==1 && !fixedReward.Rune.Rune.Contains("Opulent"),
+    "Unavailable higher-priced recipes and unforced runes cannot inflate a corrupted remnant's score");
+Check(RuneMonolithCatalog.Instance.Offers(corruptedState with {FixedRecipeId="unknown-new-recipe"},81).Count==0 &&
+    RuneMonolithCatalog.Instance.Offers(corruptedState with {FixedRecipeRunes=""},81).Count==0,
+    "Unknown fixed recipes remain unknown instead of falling back to selectable alternatives");
+Check(RuneMonolithCatalog.Instance.Offers(corruptedState with {IsCorrupted=false,AnchorIdx=7,AnchorPos=0},81).Count>1,
+    "An ordinary selected recipe does not imply corruption or disable normal choices");
+Check(!ExpeditionCorruption.Assess(weakChoice,4,30,false,310,true,alreadyCorrupted:true).Suggest &&
+    !ExpeditionCorruption.Assess(null,4,30,false,310,false,allBlocked:true,alreadyCorrupted:true).Suggest,
+    "Already-corrupted remnants never receive another corruption suggestion, even if blocked or temporarily unreadable");
+double chance=.25;
+double firstGain=RunePropagation.Marginal(0,chance);
+double afterFirst=RunePropagation.After(0,chance);
+double secondGain=RunePropagation.Marginal(afterFirst,chance);
+Check(Math.Abs(firstGain-.25)<.000001 && Math.Abs(secondGain-.1875)<.000001 &&
+    RunePropagation.Marginal(RunePropagation.After(afterFirst,1),chance)==0,
+    "Probabilistic acquisition diminishes on repeats and a confirmed acquisition removes all later propagation weight");
+Check(Math.Abs(4*RunePropagation.UnknownSlotsChance(1,4,.25)-1.25)<.000001,
+    "The fallback models one base slot plus a 25 percent chance of one extra slot, not 25 percent per rune");
+Check(confirmedRunes.PropagationRunes!.Where(r=>r.Probability>0).All(r=>r.Probability==1) &&
+    confirmedRunes.PropagationRunes.Sum(r=>r.Probability)==2,
+    "Two client-confirmed crowns are used directly without adding another random 25 percent bonus");
+var powerOffer=new RuneMonolithCatalog.Offer("Power reward",1,2,"Fire · Power","");
+var bondOffer=new RuneMonolithCatalog.Offer("Bond reward",1,2,"Fire · Bond","");
+ExpeditionRewardValue.Choice Variant(RuneMonolithCatalog.Offer offer) => ExpeditionRewardValue.Choose(new[]{offer},weights,2,0,null,0,guaranteedMask:2);
+var powerVariant=Variant(powerOffer);var bondVariant=Variant(bondOffer);
+var firstPower=opulent with {RuneName="Power",RuneWeight=80,RuneSlots=0,PropagationRunes=powerVariant.Rune.PropagationRunes,RecipeChoices=new[]{powerVariant}};
+var laterChoice=power with {RuneName="Power",RuneWeight=80,RuneSlots=0,PropagationRunes=powerVariant.Rune.PropagationRunes,RecipeChoices=new[]{powerVariant,bondVariant}};
+var jointPlan=ExpeditionPlanner.Evaluate(snapshot with {Targets=new[]{firstPower,laterChoice}},null,confirmedConfig,new[]{a,b},radiusOverride:12,rangeOverride:90);
+var secondDecision=jointPlan.Steps[1].Monoliths!.Single();
+Check(secondDecision.Label.Contains("Bond reward") && secondDecision.PreviousRuneChances["Power"]==1 && secondDecision.RuneScore==60,
+    "After Power is confirmed, joint route evaluation changes a selectable later recipe to a new Bond rune");
+var jointRows=new[]{new Poe2Runeforge.RuneReward(1,"Power reward",0,0,1,1,2),new Poe2Runeforge.RuneReward(1,"Bond reward",0,0,1,1,2)};
+Check(RuneshapeRecommendation.Choose(jointRows,null,weights,row=>new[]{row.Name=="Power reward"?powerOffer:bondOffer},0,
+    previousChances:secondDecision.PreviousRuneChances)?.RowIndex==1,
+    "The combinations panel uses the route's prior acquisition state when recommending the next recipe");
+var lockedLater=laterChoice with {RecipeChoices=new[]{powerVariant}};
+var forcedDuplicate=ExpeditionPlanner.Evaluate(snapshot with {Targets=new[]{firstPower,lockedLater}},null,confirmedConfig,new[]{a,b},radiusOverride:12,rangeOverride:90);
+Check(forcedDuplicate.Steps[1].Monoliths!.Single().RuneScore==0,
+    "A fixed duplicate recipe remains fixed and gains no repeated weight after its rune is guaranteed");
+var uncertainFirst=firstPower with {RecipeChoices=null,PropagationRunes=new[]{new ExpeditionRunePriority.Contribution("Power",80,.25)},RuneWeight=20};
+var uncertainSecond=uncertainFirst with {Id=power.Id,Grid=b};
+var uncertainPlan=ExpeditionPlanner.Evaluate(snapshot with {Targets=new[]{uncertainFirst,uncertainSecond}},null,confirmedConfig,new[]{a,b},radiusOverride:12,rangeOverride:90);
+Check(Math.Abs(uncertainPlan.Steps[1].Monoliths!.Single().RuneScore-15)<.000001,
+    "An unconfirmed repeat uses the remaining failure probability instead of being falsely marked guaranteed");
+Check(ExpeditionSpecialReward.Bonus("Rare Unique Item")==0 && ExpeditionSpecialReward.SecondaryValue("Rare Unique Item")==1 &&
+    ExpeditionSpecialReward.SecondaryValue("Unique Belt")==1 && ExpeditionSpecialReward.SecondaryValue("5x Random Currency")==1 &&
+    ExpeditionSpecialReward.Bonus("Very Rare Unique Item")==5000 && ExpeditionSpecialReward.SecondaryValue("Very Rare Unique Item")==0,
+    "Rare Unique, Unique Belt and five random currency remain low-value opportunities; Very Rare Unique alone has super priority");
 Console.WriteLine("Todos os testes passaram.");

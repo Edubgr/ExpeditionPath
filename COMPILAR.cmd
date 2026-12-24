@@ -17,6 +17,7 @@ dotnet publish src\POE2Radar.ExpeditionOnly\POE2Radar.ExpeditionOnly.csproj -c R
 if errorlevel 1 goto fail
 copy /Y LICENSE "%~dp0bin\LICENSE.txt" >nul
 copy /Y LEIA-ME.txt "%~dp0bin\LEIA-ME.txt" >nul
+copy /Y FARM_RULES.md "%~dp0bin\FARM_RULES.md" >nul
 echo Pronto: bin\ExpeditionPather.exe
 pause
 exit /b 0

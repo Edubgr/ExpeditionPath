@@ -11,6 +11,7 @@ internal sealed class CombinationOverlay : Form
     bool complete;
     float panelBottom;
     bool corrupt;
+    bool highlight=true;
 
     public CombinationOverlay()
     {
@@ -29,15 +30,16 @@ internal sealed class CombinationOverlay : Form
         get { var cp = base.CreateParams; cp.ExStyle |= 0x20 | 0x08000000; return cp; }
     }
 
-    public void SetChoice(Poe2Runeforge.RuneReward reward, float bottom, string text, bool allPriced, bool suggestCorruption = false)
+    public void SetChoice(Poe2Runeforge.RuneReward reward, float bottom, string text, bool allPriced, bool suggestCorruption = false,bool highlightRow=true)
     {
         var nextRow = new RectangleF(reward.X, reward.Y, reward.W, reward.H);
-        if (row == nextRow && panelBottom == bottom && message == text && complete == allPriced && corrupt == suggestCorruption) return;
+        if (row == nextRow && panelBottom == bottom && message == text && complete == allPriced && corrupt == suggestCorruption && highlight==highlightRow) return;
         row = nextRow;
         message = text;
         complete = allPriced;
         panelBottom = bottom;
         corrupt = suggestCorruption;
+        highlight=highlightRow;
         Invalidate();
     }
 
@@ -51,7 +53,7 @@ internal sealed class CombinationOverlay : Form
         using var ink = new SolidBrush(color);
         using var backing = new SolidBrush(Color.FromArgb(25, 28, 25));
         using var font = new Font("Segoe UI", 11, FontStyle.Bold);
-        g.DrawRectangle(pen, row.X, row.Y, row.Width, row.Height);
+        if(highlight)g.DrawRectangle(pen, row.X, row.Y, row.Width, row.Height);
         float width = Math.Max(1, Math.Min(540, ClientSize.Width - 16));
         var size = g.MeasureString(message, font, new SizeF(width - 16, 300));
         float height = size.Height + 12;

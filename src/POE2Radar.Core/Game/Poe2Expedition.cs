@@ -48,7 +48,8 @@ public sealed class Poe2Expedition
     public sealed record Remnant(uint Id, NumVec2 Grid, Vector3 World, IReadOnlyList<string> Mods);
     public sealed record Target(uint Id, NumVec2 Grid, Vector3 World, TargetKind Kind, string SubMeta, double ValueEx = 0, string Label = "",
         string RuneName = "", double RuneWeight = 0, int RuneSlots = 0, double PriorityBonus = 0,
-        double RunePenalty = 0, bool Avoid = false, string AvoidedRunes = "");
+        double RunePenalty = 0, bool Avoid = false, string AvoidedRunes = "", IReadOnlyList<ExpeditionRunePriority.Contribution>? PropagationRunes=null,
+        IReadOnlyList<ExpeditionRewardValue.Choice>? RecipeChoices=null,double SecondaryScore=0);
 
     public sealed record Snapshot(
         bool HasEncounter,

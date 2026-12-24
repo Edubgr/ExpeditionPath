@@ -46,6 +46,9 @@ internal sealed class PlannerWindow : Form
     readonly CombinationOverlay combinationOverlay = new();
     readonly WorldRouteOverlay worldOverlay = new();
     readonly CheckBox showWorldRoute = new() { Text = "Rota no cenário", Checked = true, AutoSize = true };
+    readonly CheckBox detailedOverlay = new() { Text = "Overlay detalhado", AutoSize = true };
+    readonly CheckBox advancedSettings = new() { Text = "Configurações", AutoSize = true };
+    readonly CheckBox showRouteDetails = new() { Text = "Detalhes da rota", AutoSize = true };
     readonly Label worldStatus = new() { AutoSize = true };
     readonly Label combinationStatus = new() { AutoSize = true, MaximumSize = new(920, 0), Text = "Combinação: abra Runeshape Combinations no jogo para ver a sugestão." };
     Poe2Runeforge? runeforge;
@@ -56,7 +59,7 @@ internal sealed class PlannerWindow : Form
     readonly Button clear = new() { Text = "Limpar rota", AutoSize = true };
     readonly Button refreshPrices = new() { Text = "Atualizar preços", AutoSize = true };
     readonly Button editWeights = new() { Text = "Pesos dos alvos / remnants", AutoSize = true };
-    readonly CheckBox showMapPrices = new() { Text = "Preços no mapa", Checked = true, AutoSize = true };
+    readonly CheckBox showMapPrices = new() { Text = "Preços no mapa", Checked = false, AutoSize = true };
     ExpeditionWeightProfile lootWeights = WeightStorage.Load();
     OverlayPriceMarker[] priceMarkers = [];
     readonly CheckBox usePrices = new() { Text = "Considerar preços", Checked = true, AutoSize = true };
@@ -122,30 +125,31 @@ internal sealed class PlannerWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 60));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         Controls.Add(layout);
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
-        actions.Controls.AddRange([attach, calculate, clear, auto, Caption("Busca (s)"), seconds, editWeights]);
-        actions.Controls.Add(showWorldRoute);
-        actions.Controls.Add(Caption("Bombas (0 = auto)")); actions.Controls.Add(bombBudget);
+        actions.Controls.AddRange([attach, calculate, clear, auto, editWeights, detailedOverlay, advancedSettings, showRouteDetails]);
+        var advancedActions = new FlowLayoutPanel {AutoSize=true,WrapContents=true};
+        advancedActions.Controls.AddRange([Caption("Busca (s)"),seconds,showWorldRoute,Caption("Bombas (0 = auto)"),bombBudget]);
         bombBudget.ValueChanged += (_,_) => InvalidatePlan();
-        actions.Controls.Add(worldStatus);
+        advancedActions.Controls.Add(worldStatus);
         actions.Controls.Add(updateButton);
-        actions.Controls.Add(updateStatus);
+        advancedActions.Controls.Add(updateStatus);
         updateButton.Click += async (_, _) => { if (stagedUpdate is not null) Close(); else await CheckUpdatesAsync(); };
         updateTimer.Tick += async (_, _) => await CheckUpdatesAsync();
         Shown += async (_, _) => { updateTimer.Start(); await CheckUpdatesAsync(); };
         layout.Controls.Add(actions, 0, 0);
         layout.Controls.Add(status, 0, 1);
-        var marketRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
+        var marketRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Visible=false };
         marketRow.Controls.AddRange([usePrices, Caption("Score/div"), priceWeight, leagueOverride, refreshPrices, showMapPrices, marketStatus]);
         marketRow.Controls.Add(combinationStatus);
-        marketRow.Controls.Add(Caption("Sugerir corrupção abaixo do score (0 desativa)"));
+        marketRow.Controls.Add(Caption("Corrupção: limite extra (0 desativa)"));
         marketRow.Controls.Add(corruptionMinimum);
         layout.Controls.Add(marketRow, 0, 2);
-        var settings = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
+        var settings = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Visible=false };
+        settings.Controls.Add(advancedActions);
         var weights = new FlowLayoutPanel { Width = 670, Height = 175, WrapContents = true };
         foreach (var (name, weight) in ExpeditionRunePriority.DefaultWeights())
         {
@@ -164,7 +168,7 @@ internal sealed class PlannerWindow : Form
         weights.Controls.Add(Caption("Mapa X")); weights.Controls.Add(offsetX);
         weights.Controls.Add(Caption("Y")); weights.Controls.Add(offsetY);
         weights.Controls.Add(Caption("Escala %")); weights.Controls.Add(scale);
-        weights.Controls.Add(Caption("Peso negativo evita; bloqueios na aba Runas / evitar. Slot dourado: 0 = desconhecido."));
+        weights.Controls.Add(Caption("Coroas lidas automaticamente; ? indica propagação não confirmada."));
         foreach (var d in ExpeditionPlanner.DangerCatalog)
             dangers.Items.Add(d.Label, d.DefaultWarn);
         dangers.ItemCheck += (_, _) => BeginInvoke(new Action(InvalidatePlan));
@@ -172,8 +176,8 @@ internal sealed class PlannerWindow : Form
         layout.Controls.Add(settings, 0, 3);
         AddColumn("id", "ID", true, 45);
         AddColumn("holes", "Slots", true, 45);
-        AddColumn("gold", "Slot dourado (opcional)", false, 105);
-        AddColumn("rune", "Runa candidata", true, 95);
+        AddColumn("gold", "Propagação", false, 90);
+        AddColumn("rune", "Runas / garantia", true, 110);
         AddColumn("weight", "Peso", true, 45);
         AddColumn("recipe", "Recompensa possível", true, 210);
         AddColumn("price", "Valor estimado", true, 80);
@@ -192,6 +196,15 @@ internal sealed class PlannerWindow : Form
         layout.Controls.Add(monoliths, 0, 4);
         layout.Controls.Add(result, 0, 5);
         layout.Controls.Add(details, 0, 6);
+        details.Visible=false;
+        advancedSettings.CheckedChanged += (_,_) => { marketRow.Visible=advancedSettings.Checked; settings.Visible=advancedSettings.Checked; };
+        showRouteDetails.CheckedChanged += (_,_) =>
+        {
+            details.Visible=showRouteDetails.Checked;
+            layout.RowStyles[4].Height=showRouteDetails.Checked?65:100;
+            layout.RowStyles[6].SizeType=showRouteDetails.Checked?SizeType.Percent:SizeType.Absolute;
+            layout.RowStyles[6].Height=showRouteDetails.Checked?35:0;
+        };
         attach.Click += (_, _) => Connect();
         calculate.Click += (_, _) => { manualPause = false; Scan(); StartSearch(force: true); };
         clear.Click += (_, _) => { manualPause = true; CancelSearch(); routeDisplay.Clear(); UpdateOverlayPrices(); HideRouteOverlays(); result.Text = "Rota limpa. Clique Calcular para reativar."; };
@@ -218,6 +231,7 @@ internal sealed class PlannerWindow : Form
         drawTimer.Tick += (_, _) => Draw();
         scanTimer.Start();
         drawTimer.Start();
+        DarkTheme.Apply(this);
     }
 
     static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(5, 7, 2, 3) };
@@ -384,12 +398,16 @@ internal sealed class PlannerWindow : Form
                     if (!e.Metadata.Contains("Expedition2Encounter", StringComparison.OrdinalIgnoreCase)) continue;
                     var m = live.ReadMonolith(e.Address);
                     if (!m.Resolved) continue;
+                    if(m.GuaranteedMask==0 && cachedMonoliths.TryGetValue(e.Id,out var knownGold) &&
+                        m.HoleCount==knownGold.State.HoleCount && m.AnchorIdx==knownGold.State.AnchorIdx && m.AnchorPos==knownGold.State.AnchorPos &&
+                        m.IsCorrupted==knownGold.State.IsCorrupted && m.FixedRecipeId==knownGold.State.FixedRecipeId)
+                        m=m with {GuaranteedMask=knownGold.State.GuaranteedMask};
                     if (cachedMonoliths.TryGetValue(e.Id, out var previous) && MonolithChanged(previous.State, m))
                     {
                         verifiedSlots.Remove(e.Id);
                         monolithChanged = true;
                     }
-                    var offers = RuneMonolithCatalog.Instance.Offers(m.AnchorIdx, m.AnchorPos, m.HoleCount, m.IsUnique, areaLevel);
+                    var offers = RuneMonolithCatalog.Instance.Offers(m, areaLevel);
                     var target = ValueTarget(e.Id, e.Grid, e.World, e.Metadata, m, offers, weights);
                     updated[e.Id] = (target, m);
                 }
@@ -398,7 +416,7 @@ internal sealed class PlannerWindow : Form
                 {
                     if (updated.ContainsKey(id)) continue;
                     var m = entry.State;
-                    var offers = RuneMonolithCatalog.Instance.Offers(m.AnchorIdx, m.AnchorPos, m.HoleCount, m.IsUnique, areaLevel);
+                    var offers = RuneMonolithCatalog.Instance.Offers(m, areaLevel);
                     var old = entry.Target;
                     updated[id] = (ValueTarget(id, old.Grid, old.World, old.SubMeta, m, offers, weights), m);
                 }
@@ -409,7 +427,7 @@ internal sealed class PlannerWindow : Form
                     string.Join(";", s.Targets.Where(RelevantForPlan).OrderBy(t => t.Id).Select(t => $"{t.Id},{t.Kind},{t.Grid.X:F1},{t.Grid.Y:F1},{t.RuneWeight},{t.ValueEx:F3},{t.RuneName},{t.Label},{t.PriorityBonus},{t.RunePenalty},{t.Avoid}")) + "|" +
                     string.Join(";", s.Remnants.OrderBy(r => r.Id).Select(r => r.Id + ":" + string.Join(",", r.Mods))) + "|" +
                     string.Join(";", cachedMonoliths.OrderBy(p => p.Key).Select(p =>
-                        $"{p.Key}:{p.Value.State.HoleCount}:{p.Value.State.AnchorIdx}:{p.Value.State.AnchorPos}:{p.Value.State.IsUnique}"));
+                        $"{p.Key}:{p.Value.State.HoleCount}:{p.Value.State.AnchorIdx}:{p.Value.State.AnchorPos}:{p.Value.State.IsUnique}:{p.Value.State.GuaranteedMask}:{p.Value.State.IsCorrupted}:{p.Value.State.FixedRecipeId}:{p.Value.State.FixedRecipeRunes}"));
                 if (nextSig != signature)
                 {
                     signature = nextSig; stableTicks = 0;
@@ -470,7 +488,12 @@ internal sealed class PlannerWindow : Form
 
     static bool MonolithChanged(Poe2Live.MonolithState before, Poe2Live.MonolithState after) =>
         before.HoleCount != after.HoleCount || before.AnchorIdx != after.AnchorIdx ||
-        before.AnchorPos != after.AnchorPos || before.IsUnique != after.IsUnique;
+        before.AnchorPos != after.AnchorPos || before.IsUnique != after.IsUnique || before.GuaranteedMask!=after.GuaranteedMask || before.IsCorrupted!=after.IsCorrupted || before.FixedRecipeRunes!=after.FixedRecipeRunes || before.FixedRecipeId!=after.FixedRecipeId;
+
+    ExpeditionPlanner.MonolithDecision? PlannedDecision(uint id) => route?.Steps.SelectMany(step=>step.Monoliths ?? Array.Empty<ExpeditionPlanner.MonolithDecision>()).FirstOrDefault(decision=>decision.Id==id);
+
+    ushort GoldMask(uint id,Poe2Live.MonolithState state) => verifiedSlots.GetValueOrDefault(id) is >0 and var slot
+        ? ExpeditionGoldSlots.Decode(new[]{slot-1},state.HoleCount):state.GuaranteedMask;
 
     Dictionary<string,double> CurrentRuneWeights() => new(lootWeights.RuneWeights,StringComparer.OrdinalIgnoreCase);
 
@@ -495,21 +518,15 @@ internal sealed class PlannerWindow : Form
         foreach (var (id, entry) in cachedMonoliths)
         {
             var m = entry.State;
-            var offers = RuneMonolithCatalog.Instance.Offers(m.AnchorIdx, m.AnchorPos, m.HoleCount, m.IsUnique, level);
+            var offers = RuneMonolithCatalog.Instance.Offers(m, level);
             var rows = offers.GroupBy(o => (o.DisplayName, o.Count)).Select(g =>
-                new Poe2Runeforge.RuneReward(g.Key.Count, g.Key.DisplayName, 0, 0, 0, 0)).ToArray();
+                new Poe2Runeforge.RuneReward(g.Key.Count, g.Key.DisplayName, 0, 0, 0, 0,GoldMask(id,m))).ToArray();
             var choice = RuneshapeRecommendation.Choose(rows, priced ? market.UnitEx : null, weights,
                 row => offers.Where(o => o.DisplayName == row.Name && o.Count == row.Count).ToArray(),
-                priced && marketRate > 0 ? (double)priceWeight.Value / marketRate : 0, lootWeights.BlockedRunes);
-            bool corrupt = (!marketEnabled || priced) && RuneshapeRecommendation.SuggestCorruption(choice,
-                (double)corruptionMinimum.Value, marketEnabled);
-            string text = entry.Target.Avoid ? "BLOQUEADO: " + entry.Target.AvoidedRunes :
-                choice?.PriorityBonus > 0 ? "PRIORIDADE ALTA: manter" :
-                corruptionMinimum.Value == 0 ? "Corrupção desativada" : choice is null ? "Receitas desconhecidas" :
-                corrupt ? $"CORROMPER? score {choice.Score:0.#}" :
-                choice.UnknownRuneCount > 0 ? "Receita ambígua" :
-                marketEnabled && !marketReady ? "Aguardando preços" :
-                marketEnabled && choice.UnpricedCount > 0 ? "Avaliação parcial: sem preço" : $"Manter: score {choice.Score:0.#}";
+                priced && marketRate > 0 ? (double)priceWeight.Value / marketRate : 0, lootWeights.BlockedRunes,PlannedDecision(id)?.PreviousRuneChances);
+            var advice=ExpeditionCorruption.Assess(choice,m.HoleCount,(double)corruptionMinimum.Value,marketEnabled,marketRate,offers.Count>0,entry.Target.Avoid,m.IsCorrupted);
+            bool corrupt=advice.Suggest;
+            string text=(corrupt?"CORROMPER: ":"")+advice.Reason;
             corruptionAdvice[id] = (corrupt, text);
         }
     }
@@ -519,15 +536,21 @@ internal sealed class PlannerWindow : Form
     {
         Func<string, double?>? prices = marketEnabled && marketReady ? market.UnitEx : null;
         double priceScore = marketEnabled && marketReady && marketRate > 0 ? (double)priceWeight.Value / marketRate : 0;
-        var choice = ExpeditionRewardValue.Choose(offers, weights, state.HoleCount, verifiedSlots.GetValueOrDefault(id), prices, priceScore, lootWeights.BlockedRunes);
+        var choice = ExpeditionRewardValue.Choose(offers, weights, state.HoleCount, verifiedSlots.GetValueOrDefault(id), prices, priceScore, lootWeights.BlockedRunes,GoldMask(id,state));
+        var recipeChoices=offers.Select(offer=>ExpeditionRewardValue.Choose(new[]{offer},weights,state.HoleCount,
+            verifiedSlots.GetValueOrDefault(id),prices,priceScore,lootWeights.BlockedRunes,GoldMask(id,state))).ToArray();
         var rune = choice.Rune;
+        bool unavailable=state.IsCorrupted && offers.Count==0;
         string label = $"{state.HoleCount} slots • {(rune.Rune.Length > 0 ? rune.Rune : "runa desconhecida")}";
         if (choice.Reward.Length > 0) label += $" • {choice.Count}x {choice.Reward}";
+        if(rune.VerifiedSlot) label="GARANTIDA • "+label;
+        if(state.IsCorrupted) label="CORROMPIDO • receita fixa • "+label;
+        if(unavailable) label="CORROMPIDO • aguardando receita fixa";
         if (choice.PriorityBonus > 0) label = "PRIORIDADE ALTA • " + label;
         if (choice.RunePenalty > 0) label += $" • penalidade {choice.AvoidedRunes}: −{choice.RunePenalty:0.#}";
         if (choice.Blocked) label = "BLOQUEADO • " + label;
         return new(id, grid, world, Poe2Expedition.TargetKind.Monolith, metadata, choice.Exalted, label,
-            rune.Rune, rune.Weight, state.HoleCount, choice.PriorityBonus,choice.RunePenalty,choice.Blocked,choice.AvoidedRunes);
+            rune.Rune, rune.Weight, state.HoleCount, choice.PriorityBonus,choice.RunePenalty,choice.Blocked||unavailable,unavailable?"Receita fixa não identificada":choice.AvoidedRunes,rune.PropagationRunes,recipeChoices,choice.SecondaryScore);
     }
 
     string FormatPrice(double ex) => marketRate > 0 && ex >= marketRate ? $"{ex / marketRate:0.##} div" : $"{ex:0.##} ex";
@@ -553,28 +576,33 @@ internal sealed class PlannerWindow : Form
     void UpdateRows()
     {
         var nextRows = $"{marketRate:F3}/{marketEnabled}/{marketReady}/{corruptionMinimum.Value}:" + string.Join("|", cachedMonoliths.OrderBy(p => p.Key).Select(p =>
-            $"{p.Key}:{p.Value.Target.Label}:{p.Value.Target.RuneWeight}:{p.Value.Target.ValueEx:F3}:{verifiedSlots.GetValueOrDefault(p.Key)}:{route is not null}:{Covered(p.Value.Target, route, snapshot.AutoRadiusGrid)}:{corruptionAdvice.GetValueOrDefault(p.Key).Text}"));
+            $"{p.Key}:{p.Value.Target.Label}:{p.Value.Target.RuneWeight}:{p.Value.Target.ValueEx:F3}:{GoldMask(p.Key,p.Value.State)}:{route is not null}:{Covered(p.Value.Target, route, snapshot.AutoRadiusGrid)}:{corruptionAdvice.GetValueOrDefault(p.Key).Text}"));
         if (rowSignature == nextRows) return;
         rowSignature = nextRows;
         updatingRows = true;
         try
         {
             monoliths.Rows.Clear();
-            foreach (var (id, entry) in cachedMonoliths.OrderByDescending(p => p.Value.Target.PriorityBonus).ThenByDescending(p => p.Value.Target.ValueEx).ThenByDescending(p => p.Value.Target.RuneWeight))
+            foreach (var (id, entry) in cachedMonoliths.OrderByDescending(p=>p.Value.Target.PriorityBonus).ThenByDescending(p => PlannedDecision(p.Key)?.RuneScore??p.Value.Target.RuneWeight).ThenByDescending(p => p.Value.Target.ValueEx))
             {
                 var t = entry.Target;
                 bool hit = Covered(t, route, snapshot.AutoRadiusGrid);
-                int i = monoliths.Rows.Add(id, t.RuneSlots, verifiedSlots.GetValueOrDefault(id),
-                    t.RuneName.Length == 0 ? "?" : t.RuneName, t.RuneWeight.ToString("0.#"), t.Label,
-                    t.ValueEx > 0 ? FormatPrice(t.ValueEx) : "sem preço", route is null ? "—" : hit ? "Incluído" : "Fora",
+                var decision=PlannedDecision(id);
+                ushort mask=GoldMask(id,entry.State);
+                string propagation=mask==0?"?":string.Join(" + ",Enumerable.Range(0,entry.State.HoleCount).Where(slot=>(mask&(1<<slot))!=0).Select(slot=>slot+1));
+                int i = monoliths.Rows.Add(id, t.RuneSlots, propagation,
+                    decision?.Rune ?? (t.RuneName.Length == 0 ? "?" : t.RuneName), (decision?.RuneScore??t.RuneWeight).ToString("0.#"),
+                    decision is null?t.Label:(entry.State.IsCorrupted?"CORROMPIDO • ":"")+decision.Label,
+                    (decision?.ValueEx??t.ValueEx) > 0 ? FormatPrice(decision?.ValueEx??t.ValueEx) : "sem preço", route is null ? "—" : hit ? "Incluído" : "Fora",
                     corruptionAdvice.GetValueOrDefault(id).Text ?? "Aguardando avaliação");
                 monoliths.Rows[i].Tag = id;
+                monoliths.Rows[i].Cells[2].ReadOnly=entry.State.GuaranteedMask!=0;
                 if (route is not null && !hit && marketRate > 0 && t.ValueEx >= marketRate)
-                    monoliths.Rows[i].DefaultCellStyle.BackColor = Color.MistyRose;
+                    monoliths.Rows[i].DefaultCellStyle.BackColor = Color.FromArgb(65,35,42);
                 if (corruptionAdvice.GetValueOrDefault(id).Corrupt)
-                    monoliths.Rows[i].Cells[8].Style.BackColor = Color.LightSalmon;
-                if (t.PriorityBonus > 0 && !t.Avoid) monoliths.Rows[i].Cells[8].Style.BackColor = Color.LightGoldenrodYellow;
-                if (t.Avoid) monoliths.Rows[i].Cells[8].Style.BackColor = Color.LightSalmon;
+                    monoliths.Rows[i].Cells[8].Style.BackColor = Color.FromArgb(91,47,34);
+                if (t.PriorityBonus > 0 && !t.Avoid) monoliths.Rows[i].Cells[8].Style.BackColor = Color.FromArgb(80,67,27);
+                if (t.Avoid) monoliths.Rows[i].Cells[8].Style.BackColor = Color.FromArgb(91,47,34);
             }
         }
         finally { updatingRows = false; }
@@ -615,6 +643,8 @@ internal sealed class PlannerWindow : Form
             var candidate = await Task.Run(() => ExpeditionPlanner.SolveAsync(s, t, config, explosivesOverride: budget, ct: cts.Token));
             if (closing || cts.IsCancellationRequested || !ReferenceEquals(solving, cts)) return;
             routeDisplay.Replace(candidate);
+            rowSignature="";
+            UpdateCorruptionAdvice();
             AppDiagnostics.Write("route", $"steps={candidate.Steps.Count}; score={candidate.TotalScore:0.##}; range={s.AutoRangeGrid:0.##}; caboTotal={candidate.Steps.Sum(step=>step.TravelDistance):0.##}");
             AppDiagnostics.Write("route-points", $"0:{s.DetonatorGrid.X:0.#},{s.DetonatorGrid.Y:0.#} -> " +
                 string.Join(" -> ", candidate.Steps.Select(step=>$"{step.Index}:{step.Grid.X:0.#},{step.Grid.Y:0.#} cabo={step.TravelDistance:0.#}")));
@@ -696,7 +726,8 @@ internal sealed class PlannerWindow : Form
                     AppDiagnostics.Write("overlay", "world");
                     routeFrame.Confirm(now);
                     if (worldOverlay.Bounds != rect) worldOverlay.Bounds = rect;
-                    worldOverlay.SetRoute(route!, snapshot.DetonatorWorld, snapshot.AutoRadiusGrid, camera, routeNeedsReposition, routeDisplay.NeedsRecalculation);
+                    worldOverlay.SetRoute(route!, snapshot.DetonatorWorld, snapshot.AutoRadiusGrid, camera, routeNeedsReposition, routeDisplay.NeedsRecalculation,
+                        routeNeedsReposition?1:snapshot.KnownPlacedCount+1,detailedOverlay.Checked);
                     if (!worldOverlay.Visible) { worldOverlay.Show(); WindowNative.EnsureTopmost(worldOverlay); worldOverlay.Update(); }
                 }
                 else RetainRouteFrame(now, "câmera indisponível");
@@ -713,7 +744,8 @@ internal sealed class PlannerWindow : Form
             AppDiagnostics.Write("overlay", "map");
             overlay.SetRoute(route, snapshot.DetonatorGrid, snapshot.AutoRadiusGrid, p, map,
                 (float)offsetX.Value, (float)offsetY.Value, (float)scale.Value / 100f,
-                showMapPrices.Checked ? priceMarkers : Array.Empty<OverlayPriceMarker>(), routeDisplay.NeedsRecalculation, routeNeedsReposition);
+                showMapPrices.Checked ? priceMarkers : Array.Empty<OverlayPriceMarker>(), routeDisplay.NeedsRecalculation, routeNeedsReposition,
+                routeNeedsReposition?1:snapshot.KnownPlacedCount+1,detailedOverlay.Checked);
             if (!overlay.Visible) { overlay.Show(); WindowNative.EnsureTopmost(overlay); overlay.Update(); }
             worldOverlay.Hide();
             overlay.Invalidate();
@@ -753,36 +785,71 @@ internal sealed class PlannerWindow : Form
         bool priced = marketEnabled && marketReady;
         var weights = CurrentRuneWeights();
         int areaLevel = live?.AreaLevel(currentArea) ?? 0;
-        var choice = RuneshapeRecommendation.Choose(rows, priced ? market.UnitEx : null, weights,
-            row => RuneMonolithCatalog.Instance.RecipesForReward(row.Name, row.Count, areaLevel),
-            priced && marketRate > 0 ? (double)priceWeight.Value / marketRate : 0,lootWeights.BlockedRunes);
-        if (choice is null)
+        var candidates=cachedMonoliths.Values.Select(entry => (Id:entry.Target.Id,State:entry.State, Offers:RuneMonolithCatalog.Instance.Offers(
+            entry.State.AnchorIdx,entry.State.AnchorPos,entry.State.HoleCount,entry.State.IsUnique,areaLevel)
+                .Concat(entry.State.IsCorrupted?RuneMonolithCatalog.Instance.Offers(entry.State,areaLevel):Array.Empty<RuneMonolithCatalog.Offer>()).Distinct().ToArray()))
+            .Where(candidate => (rows[0].GuaranteedMask==0 || candidate.State.GuaranteedMask==rows[0].GuaranteedMask) &&
+                rows.All(row=>candidate.Offers.Any(offer=>offer.DisplayName.Equals(row.Name,StringComparison.OrdinalIgnoreCase) && offer.Count==row.Count)))
+            .ToArray();
+        bool matched=candidates.Length>0 && candidates.Select(c=>(c.State.HoleCount,c.State.AnchorIdx,c.State.AnchorPos,c.State.IsUnique,c.State.IsCorrupted,c.State.FixedRecipeRunes,c.State.FixedRecipeId)).Distinct().Count()==1;
+        if(matched && candidates[0].State.IsCorrupted)
         {
-            combinationOverlay.Hide();
-            combinationStatus.Text = "Combinação: nenhuma opção permitida com dados suficientes; confira as runas bloqueadas.";
+            var state=candidates[0].State;
+            var fixedOffers=RuneMonolithCatalog.Instance.Offers(state,areaLevel);
+            string fixedMessage="Já corrompido — receita fixa não identificada";
+            var rowToMark=rows[0]; bool highlight=false;
+            if(fixedOffers.Count==1)
+            {
+                var offer=fixedOffers[0];
+                var fixedChoice=ExpeditionRunePriority.Choose(fixedOffers,weights,state.HoleCount,guaranteedMask:state.GuaranteedMask);
+                fixedMessage=$"Receita fixa: {offer.Count}x {offer.DisplayName}\nJá corrompido • "+
+                    (fixedChoice.VerifiedSlot?"Garantida: ":"Runa estimada: ")+fixedChoice.Rune;
+                if(ExpeditionRunePriority.Preference(offer,weights,lootWeights.BlockedRunes).Blocked)fixedMessage="Já corrompido — receita fixa bloqueada: evitar";
+                foreach(var visibleRow in rows)
+                    if(visibleRow.Name.Equals(offer.DisplayName,StringComparison.OrdinalIgnoreCase) && visibleRow.Count==offer.Count)
+                    { rowToMark=visibleRow; highlight=true; break; }
+            }
+            combinationStatus.Text=fixedMessage.Replace('\n',' ');
+            combinationOverlay.Bounds=rect;
+            combinationOverlay.SetChoice(rowToMark,rows.Max(r=>r.Y+r.H),fixedMessage,false,false,highlight);
+            if(!combinationOverlay.Visible)combinationOverlay.Show();
             return;
         }
-        var reward = rows[choice.RowIndex];
-        string message = $"SUGESTÃO (runas + valor): {reward.Count}x {reward.Name}";
-        if (choice.PriorityBonus > 0) message = $"PRIORIDADE ALTA: escolher {reward.Count}x {reward.Name}";
-        bool corrupt = (!marketEnabled || priced) && RuneshapeRecommendation.SuggestCorruption(choice,
-            (double)corruptionMinimum.Value, marketEnabled);
-        if (corrupt) message = $"SUGESTÃO: CORROMPER (se disponível)\nMelhor opção: {reward.Count}x {reward.Name}";
-        if (choice.Exalted > 0) message += $" • {FormatPrice(choice.Exalted)}";
-        message += $"\nRuna candidata: {(choice.Rune.Length > 0 ? choice.Rune : "não identificada")} • score {choice.Score:0.#}";
-        if (choice.Rune.Length > 0) message += "\nSlot dourado desconhecido: prioridade da runa estimada (50%).";
-        if (choice.RecipeRunes.Length > 0) message += "\nReceita: " + choice.RecipeRunes;
-        if (!marketEnabled) message += "\nPreços desativados: sugestão baseada nas runas.";
-        else if (!marketReady) message += "\nAguardando mercado: sugestão provisória baseada nas runas.";
-        else if (choice.UnpricedCount > 0) message += $"\n{choice.UnpricedCount} opção(ões) sem preço; comparação incompleta.";
-        if (choice.UnknownRuneCount > 0) message += $"\nRunas não confirmadas em {choice.UnknownRuneCount} opção(ões); sem bônus nessas opções.";
-        if (choice.PriorityBonus > 0) message += $"\nBônus estratégico: +{choice.PriorityBonus:0} pontos; manter, sem sugerir corrupção.";
-        if (choice.RunePenalty > 0) message += $"\nEvitar {choice.AvoidedRunes}: −{choice.RunePenalty:0.#} pontos na combinação.";
-        if (corrupt) message += $"\nScore {choice.Score:0.#} abaixo do mínimo {corruptionMinimum.Value:0.#}. Resultado da corrupção é aleatório.";
-        combinationStatus.Text = "Combinação: " + message.Replace('\n', ' ');
-        combinationOverlay.Bounds = rect;
-        combinationOverlay.SetChoice(reward, rows.Max(r => r.Y + r.H), message,
-            priced && choice.UnpricedCount == 0 && choice.UnknownRuneCount == 0 && choice.Rune.Length == 0, corrupt);
+        if(!matched && (candidates.Any(c=>c.State.IsCorrupted) || rows[0].GuaranteedMask!=0 &&
+            cachedMonoliths.Values.Any(entry=>entry.State.IsCorrupted && entry.State.GuaranteedMask==rows[0].GuaranteedMask)))
+        {
+            combinationOverlay.Hide(); combinationStatus.Text="Remnant não identificado com segurança; consulte a receita fixa na tabela."; return;
+        }
+        var previousChances=matched && candidates.Select(c=>c.Id).Distinct().Count()==1
+            ? PlannedDecision(candidates[0].Id)?.PreviousRuneChances:null;
+        IReadOnlyList<RuneMonolithCatalog.Offer> Recipes(Poe2Runeforge.RuneReward row) => matched
+            ? candidates[0].Offers.Where(offer=>offer.DisplayName.Equals(row.Name,StringComparison.OrdinalIgnoreCase) && offer.Count==row.Count).ToArray()
+            : RuneMonolithCatalog.Instance.RecipesForReward(row.Name,row.Count,areaLevel);
+        var choice = RuneshapeRecommendation.Choose(rows, priced ? market.UnitEx : null, weights,Recipes,
+            priced && marketRate > 0 ? (double)priceWeight.Value / marketRate : 0,lootWeights.BlockedRunes,previousChances);
+        bool allBlocked=rows.All(row=>Recipes(row) is {Count:>0} offers && offers.All(offer=>ExpeditionRunePriority.Preference(offer,weights,lootWeights.BlockedRunes).Blocked));
+        var advice=ExpeditionCorruption.Assess(choice,matched?candidates[0].State.HoleCount:0,(double)corruptionMinimum.Value,
+            marketEnabled,marketRate,matched,allBlocked);
+        bool corrupt=advice.Suggest;
+        if(choice is null && !corrupt)
+        {
+            combinationOverlay.Hide();
+            combinationStatus.Text="Combinação: "+advice.Reason;
+            return;
+        }
+        var reward=rows[choice?.RowIndex ?? 0];
+        string message=corrupt ? "CORROMPER / RERROLAR (se disponível)\n"+advice.Reason
+            : $"Escolher {reward.Count}x {reward.Name}\n"+
+                (choice!.GuaranteedRune?"Garantida: ":"Candidata: ")+(choice.Rune.Length>0?choice.Rune:"não confirmada");
+        if(!corrupt && choice!.RuneWeight<=.000001 && previousChances?.GetValueOrDefault(choice.Rune)>=1)
+            message=$"Escolher {reward.Count}x {reward.Name}\n{choice.Rune}: já propagada na rota; sem bônus repetido";
+        if(!corrupt && choice!.Exalted>0)message+=" • "+FormatPrice(choice.Exalted);
+        if(detailedOverlay.Checked && choice is not null)
+            message+=$"\nScore {choice.Score:0.#} • {advice.Reason}\nReceita: {choice.RecipeRunes}";
+        combinationStatus.Text="Combinação: "+message.Replace('\n',' ');
+        combinationOverlay.Bounds=rect;
+        combinationOverlay.SetChoice(reward,rows.Max(r=>r.Y+r.H),message,
+            choice?.GuaranteedRune==true && choice.UnknownRuneCount==0,corrupt);
         if (!combinationOverlay.Visible) combinationOverlay.Show();
     }
 
@@ -836,7 +903,8 @@ internal sealed class RouteOverlay : Form
     IReadOnlyList<OverlayPriceMarker> prices = Array.Empty<OverlayPriceMarker>();
     Vec start, player;
     float radius, x, y, zoom;
-    bool preview, reposition;
+    bool preview, reposition, detailed;
+    int nextStep=1;
 
     public RouteOverlay()
     {
@@ -853,9 +921,10 @@ internal sealed class RouteOverlay : Form
     }
 
     public void SetRoute(ExpeditionPlanner.PlanResult? plan, Vec start, float radius, Vec player, Poe2Live.MapUi map,
-        float offsetX, float offsetY, float scale, IReadOnlyList<OverlayPriceMarker> markers, bool isPreview, bool requiresReposition)
+        float offsetX, float offsetY, float scale, IReadOnlyList<OverlayPriceMarker> markers, bool isPreview, bool requiresReposition, int nextIndex, bool detailedMode)
     {
         preview = isPreview; reposition = requiresReposition;
+        nextStep=nextIndex; detailed=detailedMode;
         prices = markers;
         route = plan; this.start = start; this.radius = radius; this.player = player;
         x = ClientSize.Width * 0.5f + map.ShiftX + offsetX;
@@ -889,8 +958,9 @@ internal sealed class RouteOverlay : Form
             g.FillRectangle(backing, noticeX - 5, 80, noticeSize.Width + 10, noticeSize.Height + 8);
             g.DrawString(notice, labelFont, textBrush, noticeX, 84);
         }
-        var prev = Project(start);
-        foreach (var step in route?.Steps ?? Array.Empty<ExpeditionPlanner.PlannedStep>())
+        var previousGrid=route?.Steps.LastOrDefault(s=>s.Index<nextStep)?.Grid ?? start;
+        var prev = Project(detailed?start:previousGrid);
+        foreach (var step in OverlayRouteWindow.Select(route?.Steps ?? Array.Empty<ExpeditionPlanner.PlannedStep>(),nextStep,detailed))
         {
             var center = Project(step.Grid);
             var points = Enumerable.Range(0, 48).Select(i =>
@@ -904,14 +974,14 @@ internal sealed class RouteOverlay : Form
                 foreach (var grid in link.Skip(1)) { var point=Project(grid); g.DrawLine(pathPen,previousPoint,point); previousPoint=point; }
             }
             else g.DrawLine(pathPen, prev, center);
-            g.DrawPolygon(circlePen, points);
+            if(detailed || step.Index==nextStep) g.DrawPolygon(circlePen, points);
             string n = preview ? "Prévia " + step.Index : step.Index.ToString();
             var size = g.MeasureString(n, labelFont);
             g.FillRectangle(backing, center.X - size.Width / 2, center.Y - size.Height / 2, size.Width, size.Height);
             g.DrawString(n, labelFont, textBrush, center.X - size.Width / 2, center.Y - size.Height / 2);
             prev = center;
         }
-        foreach (var warning in route?.WarningRemnants ?? Array.Empty<ExpeditionPlanner.WarningPin>())
+        foreach (var warning in (route?.WarningRemnants ?? Array.Empty<ExpeditionPlanner.WarningPin>()).Where(w=>detailed || Vec.DistanceSquared(w.Grid,player)<200*200))
         {
             var p = Project(warning.Grid);
             g.DrawLine(warningPen, p.X - 7, p.Y - 7, p.X + 7, p.Y + 7);
@@ -926,7 +996,8 @@ internal sealed class RouteOverlay : Form
         using var valuable = new SolidBrush(Color.Gold);
         using var markerPen = new Pen(Color.DarkGoldenrod, 1.2f);
         var used = new List<RectangleF>(prices.Count);
-        foreach (var marker in prices.OrderByDescending(m => m.SpecialPriority).ThenByDescending(m => m.HighValue).ThenByDescending(m => m.Known))
+        foreach (var marker in prices.Where(m=>detailed || m.SpecialPriority || m.Corrupt || m.Avoid)
+            .OrderByDescending(m => m.SpecialPriority).ThenByDescending(m => m.Corrupt).ThenBy(m=>Vec.DistanceSquared(m.Grid,player)).Take(detailed?int.MaxValue:3))
         {
             var point = Project(marker.Grid);
             if (point.X < 0 || point.X > ClientSize.Width || point.Y < 0 || point.Y > ClientSize.Height) continue;

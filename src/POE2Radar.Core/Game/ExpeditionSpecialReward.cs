@@ -5,7 +5,14 @@ namespace POE2Radar.Core.Game;
 public static class ExpeditionSpecialReward
 {
     public const double VeryRareUniqueBonus = 5000;
-    public const double RareUniqueBonus = 1000;
+    public const double RareUniqueBonus = 0;
+
+    public static double SecondaryValue(string name,string description="")
+    {
+        string text=Regex.Replace(DisplayName(name+" "+description),@"\s+"," ");
+        if(Regex.IsMatch(text,@"\bVery Rare Unique\b",RegexOptions.IgnoreCase))return 0;
+        return Regex.IsMatch(text,@"\bRare Unique(?:\s+Items?)?\b|\bUnique Belt\b|\b5\s*x?\s*Random Currency\b",RegexOptions.IgnoreCase)?1:0;
+    }
 
     public static string DisplayName(string text) => Regex.Replace(text ?? "", @"\[(?:[^\]|]+\|)?([^\]]+)\]", "$1").Trim();
 

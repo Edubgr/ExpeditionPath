@@ -515,7 +515,8 @@ public sealed partial class Poe2Live
     /// monolith will offer WITHOUT opening its panel. Persists out of the network bubble → readable
     /// area-wide. <paramref name="Collected"/> = the MinimapIcon completed flag (reward already claimed).</summary>
     public readonly record struct MonolithState(
-        bool Resolved, int HoleCount, int AnchorIdx, int AnchorPos, bool IsUnique, bool Collected);
+        bool Resolved, int HoleCount, int AnchorIdx, int AnchorPos, bool IsUnique, bool Collected, ushort GuaranteedMask=0,
+        bool IsCorrupted=false,string FixedRecipeRunes="",string FixedRecipeId="");
 
     /// <summary>Resolve a monolith device's hole count + anchor rune. Stateless per call (no caching — the
     /// station ptr is stable per area but cheap to re-walk, and the caller throttles at world rate).</summary>
@@ -546,7 +547,11 @@ public sealed partial class Poe2Live
         if (!_reader.TryReadStruct<int>(station + Poe2.RuneStation.HoleCount, out var holes) || holes is <= 0 or > 16)
             return fail;
         if (!_reader.TryReadStruct<nint>(station + Poe2.RuneStation.AnchorRef, out var rowPtr)) return fail;
-        if (rowPtr == 0) return new MonolithState(true, holes, -1, -1, true, collected); // actual null anchor
+        ushort goldMask=ExpeditionGoldSlots.Read(_reader,station+Poe2.RuneStation.GoldSlots,holes);
+        if(!_reader.TryReadStruct<byte>(station+Poe2.RuneStation.IsRerolled,out var rerolled) || rerolled>1)return fail;
+        bool corrupted=rerolled==1;
+        var fixedRecipe=corrupted?ReadFixedRecipe(station,holes):(Id:"",Runes:"");
+        if (rowPtr == 0) return new MonolithState(true, holes, -1, -1, true, collected,goldMask,corrupted,fixedRecipe.Runes,fixedRecipe.Id);
         if (rowPtr < 0x10000 || rowPtr >= 0x7FFFFFFFFFFF ||
             !_reader.TryReadStruct<int>(station + Poe2.RuneStation.AnchorPos, out var pos) || pos < 0 || pos >= holes)
             return fail; // A partial read must not invalidate a previously known route as a corruption.
@@ -572,7 +577,30 @@ public sealed partial class Poe2Live
                     idx = (int)(delta / stride);
             }
         }
-        return idx < 0 ? fail : new MonolithState(true, holes, idx, pos, false, collected);
+        return idx < 0 ? fail : new MonolithState(true, holes, idx, pos, false, collected,goldMask,corrupted,fixedRecipe.Runes,fixedRecipe.Id);
+    }
+
+    (string Id,string Runes) ReadFixedRecipe(nint station,int holes)
+    {
+        var row=Ptr(station+Poe2.RuneStation.SelectedRecipe);
+        if(row==0 || !_reader.TryReadStruct<long>(row+8,out var count) || count<1 || count>holes)return ("","");
+        var idPointer=Ptr(row);
+        string id=idPointer==0?"":_reader.ReadStringUtf16(idPointer,128);
+        if(string.IsNullOrWhiteSpace(id))return ("","");
+        var array=Ptr(row+0x10);
+        if(array==0)return ("","");
+        var bytes=new byte[(int)count*16];
+        if(_reader.TryReadBytes(array,bytes)!=bytes.Length)return ("","");
+        var runes=new List<string>();
+        for(int i=0;i<count;i++)
+        {
+            var runeRow=(nint)BitConverter.ToInt64(bytes,i*16);
+            var name=Ptr(runeRow+Poe2.RuneStation.RowNamePtr);
+            if(name==0 || !RuneMonolithCatalog.Instance.TryFindRuneIndex(_reader.ReadStringUtf16(name,64),out int index))return ("","");
+            runes.Add(RuneMonolithCatalog.Instance.RuneName(index));
+        }
+        if(Ptr(station+Poe2.RuneStation.SelectedRecipe)!=row)return ("","");
+        return (id,string.Join(" · ",runes));
     }
 
     private Rarity ReadRarity(nint entity)

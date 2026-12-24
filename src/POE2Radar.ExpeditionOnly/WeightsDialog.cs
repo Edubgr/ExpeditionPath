@@ -146,6 +146,7 @@ internal sealed class WeightsDialog : Form
             Close();
         };
         Populate(current);
+        DarkTheme.Apply(this);
     }
 
     static TableLayoutPanel Table(TabPage parent, int columns)
