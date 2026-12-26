@@ -64,3 +64,12 @@ O usuário pediu que este planejador siga o farm do Fubgun, sem focar apenas na 
 - O modelo `ChestCurrency.ao` é igual e não serve para distinguir a qualidade.
 - Dourado recebe multiplicador de prioridade configurável (padrão ×3, heurístico, sem prometer valor de mercado).
 - Qualidade desconhecida mantém peso base; não atribuir bônus dourado por suposição.
+
+## Expedition comum e múltiplos encontros no mapa
+
+- Suportar mapas e Grand Expedition. Cada detonador é uma identidade independente na instância da área.
+- Não misturar contadores, bombas, alvos, conclusão ou rota de dois detonadores.
+- O cliente ainda não fornece ao leitor um vínculo nativo alvo/encontro: associar espacialmente ao detonador descoberto mais próximo, omitindo a divisa ambígua. Essa associação é uma estimativa; outro detonador ainda não descoberto pode exigir nova divisão.
+- Selecionar por proximidade com histerese; preservar o encontro durante a colocação de bombas até remoção/detonação. Ao retornar a um encontro, restaurar seu leitor e rota.
+- Após detonar, continuar procurando outros encontros no mesmo mapa; trocar de área limpa todas as identidades.
+- Expedition comum usa os pesos de runic de mapa, os buffs tradicionais de remnants e as restrições de imunidade selecionadas. Regras de receita/corrupção exigem dispositivos de runas realmente presentes.

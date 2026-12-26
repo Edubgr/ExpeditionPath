@@ -1,4 +1,4 @@
-EXPEDITION PATHER v0.6.0 — tema escuro, propagação garantida e farm Fubgun
+EXPEDITION PATHER v0.6.3 — Expeditions em mapas e Grand Expedition
 Windows x64 | Base: Sikaka/POE2Radar v0.21.0, commit b945aff40651cc6676e6fd2970458da106d6bbf5
 Código-base MIT; consulte LICENSE.
 
@@ -8,8 +8,8 @@ INSTALAÇÃO
    Não é necessário instalar o SDK para usar o programa.
 3. Para recompilar, instale o SDK .NET 10 x64 e execute COMPILAR.cmd.
    O script roda os testes e publica bin\ExpeditionPather.exe com o runtime incluído.
-4. Abra PoE 2 em modo janela sem borda. Entre em um logbook, abra a Grand Expedition
-   e execute bin\ExpeditionPather.exe. Clique Conectar uma vez.
+4. Abra PoE 2 em modo janela sem borda. Entre em um mapa com Expedition ou em
+   uma Grand Expedition e execute bin\ExpeditionPather.exe. Clique Conectar uma vez.
 5. Abra o mapa grande. O cálculo começa automaticamente após dados estáveis.
    O overlay mostra círculos, números, linhas e X nos remnants marcados para evitar.
    Coloque manualmente os explosivos seguindo a ordem. O programa NÃO clica por você.
@@ -261,3 +261,14 @@ TEMA ESCURO, COROAS E CORRUPÇÃO V0.6.0
 - Repetições não acumulam o efeito da mesma runa. Após uma garantia no prefixo da rota, o novo peso de propagação dessa runa é zero.
 - A receita sugerida pode mudar ao longo da rota para priorizar runas ainda não propagadas; uma receita corrompida permanece fixa.
 - Rare Unique, Unique Belt e 5x Random Currency recebem apenas 1 ponto secundário. Very Rare Unique mantém bônus estratégico de 5000. Esses pontos não são cotações.
+
+EXPEDITIONS NO MESMO MAPA
+- Cada detonador tem contador, rota e conclusão próprios. Aproxime-se do detonador
+  desejado; o programa seleciona por proximidade e mostra o ID na linha de estado.
+- Durante a colocação de bombas, mantém o encontro atual. Após detonar ou remover
+  as bombas, aproximar-se de outro detonador permite trocar de encontro.
+- Os alvos são associados por proximidade aos detonadores descobertos (estimativa
+  espacial). Alvos equidistantes são omitidos. Descobrir outro detonador revisa
+  a divisão e limpa rotas incompatíveis; confira a nova rota antes de posicionar.
+- Remnants comuns de modificadores não possuem preço de mercado nem receitas;
+  são pontuados pelos buffs e pelas restrições selecionadas para a build.

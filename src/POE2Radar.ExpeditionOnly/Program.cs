@@ -52,7 +52,7 @@ internal sealed class PlannerWindow : Form
     readonly Label worldStatus = new() { AutoSize = true };
     readonly Label combinationStatus = new() { AutoSize = true, MaximumSize = new(920, 0), Text = "Combinação: abra Runeshape Combinations no jogo para ver a sugestão." };
     Poe2Runeforge? runeforge;
-    readonly Label status = new() { AutoSize = true, MaximumSize = new(920, 0), Text = "Abra o PoE 2 em uma Grand Expedition e clique Conectar." };
+    readonly Label status = new() { AutoSize = true, MaximumSize = new(920, 0), Text = "Abra uma Expedition no mapa ou Grand Expedition e clique Conectar." };
     readonly Label result = new() { AutoSize = true, MaximumSize = new(920, 0), Text = "Aguardando dados." };
     readonly Button attach = new() { Text = "Conectar", AutoSize = true };
     readonly Button calculate = new() { Text = "Calcular / recalcular", AutoSize = true };
@@ -99,7 +99,12 @@ internal sealed class PlannerWindow : Form
     CancellationTokenSource? solving;
     Poe2Expedition.Snapshot snapshot = Poe2Expedition.Snapshot.None;
     Poe2Live.TerrainData? terrain;
-    readonly RouteDisplayState routeDisplay = new();
+    RouteDisplayState routeDisplay = new();
+    readonly ExpeditionEncounters encounters = new();
+    uint activeEncounter;
+    sealed record EncounterView(Poe2Expedition Reader, RouteDisplayState Display, Poe2Expedition.Snapshot Snapshot,
+        bool ManualPause, bool Reposition, float ObservedRange, float? ClientRange, string Details, string Result);
+    readonly Dictionary<uint,EncounterView> encounterViews = new();
     ExpeditionPlanner.PlanResult? route => routeDisplay.Plan;
     nint area;
     uint hash;
@@ -116,7 +121,7 @@ internal sealed class PlannerWindow : Form
 
     public PlannerWindow()
     {
-        Text = $"Expedition Pather v{GitHubUpdates.VersionLabel} — Grand Expeditions";
+        Text = $"Expedition Pather v{GitHubUpdates.VersionLabel} — Expeditions";
         ClientSize = new(1080, 760);
         MinimumSize = new(800, 540);
         Font = new Font("Segoe UI", 10);
@@ -276,7 +281,7 @@ internal sealed class PlannerWindow : Form
             clientRange = ExpeditionClientRange.Resolve(process, reader);
             AppDiagnostics.Write("client-range-resolver", clientRange?.Configuration.ToString() ?? "Client signature not recognized; estimated fallback only.");
             expedition = new Poe2Expedition(reader);
-            status.Text = "Conectado. Aguardando Grand Expedition.";
+            status.Text = "Conectado. Aguardando Expedition no mapa ou Grand Expedition.";
             Scan();
         }
         catch (Exception ex) { Disconnect(); status.Text = "Conexão recusada ou indisponível: " + ex.Message; }
@@ -295,6 +300,7 @@ internal sealed class PlannerWindow : Form
         area = 0; hash = 0; terrain = null; routeDisplay.Clear(); stableTicks = 0; nextTerrainTry = DateTime.MinValue;
         signature = ""; plannedSignature = ""; rowSignature = ""; snapshot = Poe2Expedition.Snapshot.None; manualPause = false;
         cachedMonoliths.Clear(); verifiedSlots.Clear(); priceMarkers = []; expedition?.Reset();
+        encounters.Clear(); encounterViews.Clear(); activeEncounter=0; routeDisplay=new();
         routeNeedsReposition = false;
         observedPlacementRange = 0;
         rangeFromClient = false;
@@ -306,6 +312,29 @@ internal sealed class PlannerWindow : Form
         monoliths.Rows.Clear(); overlay.Hide(); details.Clear();
         combinationOverlay.Hide();
         worldOverlay.Hide();
+    }
+
+    void ActivateEncounter(uint id,string code)
+    {
+        if(activeEncounter!=0 && expedition is not null)
+            encounterViews[activeEncounter]=new(expedition,routeDisplay,snapshot,manualPause,routeNeedsReposition,
+                observedPlacementRange,lastClientRange,details.Text,result.Text);
+        CancelSearch();
+        activeEncounter=id;
+        var saved=encounterViews.GetValueOrDefault(id);
+        expedition=saved?.Reader ?? new Poe2Expedition(reader!);
+        routeDisplay=saved?.Display ?? new RouteDisplayState();
+        snapshot=saved?.Snapshot ?? Poe2Expedition.Snapshot.None;
+        manualPause=saved?.ManualPause ?? false; routeNeedsReposition=saved?.Reposition ?? false;
+        rangeStoreKey=$"{process!.ProcessId}:{hash}:{code}:encounter-{id}:complete-charges-v2";
+        observedPlacementRange=saved?.ObservedRange ?? ObservedRangeStore.Load(rangeStoreKey);
+        lastClientRange=saved?.ClientRange; rangeFromClient=false;
+        stableTicks=0; signature=""; plannedSignature=""; rowSignature="";
+        cachedMonoliths.Clear(); verifiedSlots.Clear(); corruptionAdvice.Clear(); priceMarkers=[];
+        monoliths.Rows.Clear(); details.Text=saved?.Details ?? ""; result.Text=saved?.Result ?? "Aguardando dados desta Expedition.";
+        mapVisibility.Reset(); routeFrame.Reset(); nextCombinationRead=0;
+        HideRouteOverlays(); combinationOverlay.Hide();
+        AppDiagnostics.Write("encounter-change",$"detonator={id}; restored={saved is not null}");
     }
 
     void Scan()
@@ -325,12 +354,6 @@ internal sealed class PlannerWindow : Form
                 status.Text = "Identidade da área temporariamente indisponível; mantendo a rota.";
                 return;
             }
-            if (!code.StartsWith("ExpeditionLogBook_", StringComparison.OrdinalIgnoreCase))
-            {
-                if (area != 0) ResetArea();
-                status.Text = "Conectado — fora da Grand Expedition (leitura de entidades pausada).";
-                return;
-            }
             if (currentArea != area || currentHash != hash)
             {
                 AppDiagnostics.Write("area-change", $"{area:X}/{hash} -> {currentArea:X}/{currentHash}; {code}");
@@ -339,9 +362,30 @@ internal sealed class PlannerWindow : Form
                 observedPlacementRange = ObservedRangeStore.Load(rangeStoreKey);
             }
             UpdateMarket(currentArea);
-            if (snapshot.Detonated) { status.Text = "Expedição detonada — leitura de entidades pausada."; return; }
-            var entities = live.Entities(currentArea, player, expeditionOnly: true);
-            var s = expedition.Read(live, ingame, currentArea, code, entities);
+            var allEntities = live.Entities(currentArea, player, expeditionOnly: true);
+            if(snapshot.Detonated)encounters.Complete(activeEncounter);
+            bool repartitioned=encounters.Update(allEntities);
+            if(repartitioned)
+            {
+                CancelSearch(); routeDisplay.Clear();
+                foreach(var view in encounterViews.Values)view.Display.Clear();
+                plannedSignature="";
+            }
+            if(live.PlayerWorld(player) is not { } playerWorld)return;
+            var playerGrid=new Vec(playerWorld.X/Poe2.WorldToGridRatio,playerWorld.Y/Poe2.WorldToGridRatio);
+            uint selected=encounters.Select(playerGrid,activeEncounter,snapshot.KnownPlacedCount>0);
+            if(selected==0) { status.Text="Conectado — procurando detonador de Expedition."; return; }
+            if(selected!=activeEncounter)ActivateEncounter(selected,code);
+            if(encounters.IsCompleted(selected))
+            {
+                if(!snapshot.Detonated) { snapshot=snapshot with {Detonated=true}; InvalidatePlan(preservePreview:false); }
+                status.Text=$"Expedition #{selected} detonada — aproxime-se de outro detonador.";
+                return;
+            }
+            var entities=encounters.Filter(allEntities,selected);
+            var s = expedition!.Read(live, ingame, currentArea, code, entities);
+            s=s with {Targets=s.Targets.Where(t=>encounters.Owns(selected,t.Id)).ToArray(),
+                Remnants=s.Remnants.Where(r=>encounters.Owns(selected,r.Id)).ToArray()};
             float previousObservedRange = observedPlacementRange;
             observedPlacementRange = ExpeditionGeometry.ObserveCompleteRange(s.PlacedExplosives, s.PlacedExplosiveIds,
                 s.TotalExplosives, s.RemainingExplosives, s.CounterVerified, observedPlacementRange);
@@ -385,7 +429,7 @@ internal sealed class PlannerWindow : Form
                 terrain = live.Terrain(currentArea);
             }
 
-            bool preparing = Poe2Expedition.IsPreparingGrandExpedition(s.IsLogbook, s.HasEncounter, s.Detonated,
+            bool preparing = Poe2Expedition.IsPreparingExpedition(s.HasEncounter, s.Detonated,
                 s.TotalExplosives, s.RemainingExplosives, s.KnownPlacedCount);
             if (preparing)
             {
@@ -449,7 +493,7 @@ internal sealed class PlannerWindow : Form
                     (!marketEnabled || marketReady || cachedMonoliths.Count == 0 || cachedMonoliths.Values.Any(e => e.Target.PriorityBonus > 0)))
                     StartSearch();
             }
-            status.Text = $"Explosivos {s.RemainingExplosives}/{s.TotalExplosives}   •   Remnants: {s.Remnants.Count}   •   Monólitos: {cachedMonoliths.Count}   •   Alvos: {s.Targets.Count}   •   Terreno: {(terrain is null ? "aguardando" : "OK")} • Alcance: {s.AutoRangeGrid:0.##}{(rangeFromClient ? " (cliente)" : observedPlacementRange >= s.AutoRangeGrid ? " (observado)" : " (estimativa)")} • Raio: {s.AutoRadiusGrid:0.#}";
+            status.Text = $"{(s.IsLogbook?"Grand Expedition":"Expedition no mapa")} #{activeEncounter} ({encounters.Count} detectadas) • Explosivos {s.RemainingExplosives}/{s.TotalExplosives}   •   Remnants: {s.Remnants.Count}   •   Monólitos: {cachedMonoliths.Count}   •   Alvos: {s.Targets.Count}   •   Terreno: {(terrain is null ? "aguardando" : "OK")} • Alcance: {s.AutoRangeGrid:0.##}{(rangeFromClient ? " (cliente)" : observedPlacementRange >= s.AutoRangeGrid ? " (observado)" : " (estimativa)")} • Raio: {s.AutoRadiusGrid:0.#}";
         }
         catch (Exception ex)
         {

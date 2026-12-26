@@ -538,3 +538,63 @@ var oldWeightProfile=System.Text.Json.JsonSerializer.Deserialize<ExpeditionWeigh
 Check(oldWeightProfile.GoldCurrencyChestMultiplier==3 && oldWeightProfile.CurrencyChest==2 &&
     oldWeightProfile.ToConfig(new HashSet<string>(),5,0).GoldCurrencyChestMultiplier==3,
     "Existing profiles keep their base weights and receive the new gold default");
+
+Poe2Live.EntityDot ExpeditionEntity(uint id,Vec grid,string kind,bool completed=false) => new(
+    id,(nint)(0x10000+id),grid,default,default,"Metadata/MiscellaneousObjects/Expedition/"+kind,
+    0,0,true,0,Poe2Live.Rarity.NonMonster,false,completed);
+var encounterGroups=new ExpeditionEncounters();
+var detA=ExpeditionEntity(3001,new Vec(100,100),"ExpeditionDetonator");
+var detB=ExpeditionEntity(3002,new Vec(500,100),"ExpeditionDetonator");
+var markerA=ExpeditionEntity(3011,new Vec(150,100),"ExpeditionMarker");
+var markerB=ExpeditionEntity(3012,new Vec(450,100),"ExpeditionMarker");
+var middle=ExpeditionEntity(3013,new Vec(300,100),"ExpeditionRelic");
+var chargeA=ExpeditionEntity(3021,new Vec(140,110),"ExpeditionExplosive");
+var chargeB=ExpeditionEntity(3022,new Vec(460,110),"ExpeditionExplosive");
+var groupEntities=new[]{detA,detB,markerA,markerB,middle,chargeA,chargeB};
+encounterGroups.Update(groupEntities);
+var groupA=encounterGroups.Filter(groupEntities,detA.Id);
+var groupB=encounterGroups.Filter(groupEntities,detB.Id);
+Check(encounterGroups.Count==2 && groupA.Select(e=>e.Id).Order().SequenceEqual(new[]{detA.Id,markerA.Id,chargeA.Id}.Order()) &&
+    groupB.Select(e=>e.Id).Order().SequenceEqual(new[]{detB.Id,markerB.Id,chargeB.Id}.Order()),
+    "Two expeditions in one map keep distinct detonators, loot and placed explosives; ambiguous boundary is excluded");
+Check(encounterGroups.Select(new Vec(110,100),0,false)==detA.Id &&
+    encounterGroups.Select(new Vec(490,100),detA.Id,false)==detB.Id &&
+    encounterGroups.Select(new Vec(305,100),detA.Id,false)==detA.Id,
+    "Encounter selection follows proximity with hysteresis at the boundary");
+Check(encounterGroups.Select(new Vec(490,100),detA.Id,true)==detA.Id,
+    "Placing explosives locks the current encounter instead of mixing another counter or route");
+encounterGroups.Complete(detA.Id);
+encounterGroups.Update(new[]{detA,detB});
+Check(encounterGroups.IsCompleted(detA.Id) && !encounterGroups.IsCompleted(detB.Id) &&
+    encounterGroups.Select(new Vec(490,100),detA.Id,true)==detB.Id,
+    "Detonating the first encounter stays completed and does not block the second in the same map");
+Check(encounterGroups.Filter(new[]{markerB},detB.Id).Any(e=>e.Id==detB.Id),
+    "A discovered detonator retains encounter identity through temporary entity streaming gaps");
+var discoveryGroups=new ExpeditionEncounters();
+discoveryGroups.Update(new[]{detA,markerB});
+Check(discoveryGroups.Owns(detA.Id,markerB.Id) && discoveryGroups.Update(new[]{detB}) &&
+    !discoveryGroups.Owns(detA.Id,markerB.Id) && discoveryGroups.Owns(detB.Id,markerB.Id),
+    "Discovering another detonator revises spatial ownership and invalidates stale encounter plans");
+encounterGroups.Clear();
+Check(encounterGroups.Count==0 && encounterGroups.Select(new Vec(100,100),0,false)==0,
+    "Changing map clears all encounter identities and completion state");
+Check(Poe2Expedition.IsPreparingExpedition(true,false,5,5,0) &&
+    !Poe2Expedition.IsPreparingExpedition(true,true,5,5,0) &&
+    !Poe2Expedition.IsPreparingExpedition(true,false,5,-1,0),
+    "Map expeditions enter automatic planning without a logbook; detonated or unconfirmed counters stay gated");
+var mapRunic=chestNear with {Kind=Poe2Expedition.TargetKind.RunicMonster,Grid=b};
+var mapSnapshot=onlyChest with {IsLogbook=false,Targets=new[]{mapRunic}};
+var mapConfig=new ExpeditionPlanner.Config {RunicMonsterWeight=2,RunicMonsterLogbookWeight=8,ExplosiveCost=0};
+Check(ExpeditionPlanner.Evaluate(mapSnapshot,null,mapConfig,new[]{b},radiusOverride:12,rangeOverride:90).TotalScore==2 &&
+    ExpeditionPlanner.Evaluate(mapSnapshot with {IsLogbook=true},null,mapConfig,new[]{b},radiusOverride:12,rangeOverride:90).TotalScore==8,
+    "Map and Grand expeditions use their respective runic monster weights");
+
+var mapBuffSnapshot=raritySnapshot with {IsLogbook=false,Remnants=new[]{
+    new Poe2Expedition.Remnant(810,rarityPoints[0],default,new[]{"ExpeditionRelicUpsideItemRarityChest"})}};
+Check(ExpeditionPlanner.Evaluate(mapBuffSnapshot,null,currencyConfig,rarityPoints,radiusOverride:5,rangeOverride:60).TotalScore >
+    ExpeditionPlanner.Evaluate(mapBuffSnapshot,null,currencyConfig,rarityPoints.Reverse().ToArray(),radiusOverride:5,rangeOverride:60).TotalScore,
+    "Ordinary map remnants improve subsequent loot, so beneficial remnants can precede currency chests");
+var mapDanger=mapSnapshot with {Remnants=new[]{new Poe2Expedition.Remnant(811,b,default,new[]{"ExpeditionRelicDownsideImmuneFireDamage"})}};
+var mapDangerConfig=new ExpeditionPlanner.Config {WarnKeys=new HashSet<string>{"ImmuneFire"},RunicMonsterWeight=2};
+Check(ExpeditionPlanner.Evaluate(mapDanger,null,mapDangerConfig,new[]{b},radiusOverride:12,rangeOverride:90).TotalWarningsHit==1,
+    "Selected build immunities remain dangerous in ordinary map expeditions");

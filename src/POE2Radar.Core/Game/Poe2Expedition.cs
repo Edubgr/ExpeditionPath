@@ -43,7 +43,11 @@ public sealed class Poe2Expedition
     /// </summary>
     public static bool IsPreparingGrandExpedition(bool isLogbook, bool hasEncounter, bool detonated,
         int totalExplosives, int remainingExplosives, int placedExplosives) =>
-        isLogbook && hasEncounter && !detonated && totalExplosives > 0 &&
+        isLogbook && IsPreparingExpedition(hasEncounter,detonated,totalExplosives,remainingExplosives,placedExplosives);
+
+    public static bool IsPreparingExpedition(bool hasEncounter,bool detonated,
+        int totalExplosives,int remainingExplosives,int placedExplosives) =>
+        hasEncounter && !detonated && totalExplosives > 0 &&
         remainingExplosives >= 0 && remainingExplosives <= totalExplosives &&
         placedExplosives >= 0 && placedExplosives == totalExplosives - remainingExplosives;
 

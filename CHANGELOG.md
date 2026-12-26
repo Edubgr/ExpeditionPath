@@ -1,5 +1,13 @@
 # Histórico
 
+## 0.6.3
+
+- Habilita Expedition comum nos mapas, com cálculo automático para monstros, baús e remnants tradicionais, além da Grand Expedition.
+- Identifica cada detonador do mapa separadamente; contador, leitura, rota e estado de conclusão ficam isolados por encontro.
+- Seleciona o encontro por proximidade com histerese e mantém o encontro atual durante a colocação de explosivos.
+- Continua procurando outros encontros após a detonação, sem pausar o mapa inteiro.
+- Separa alvos por proximidade aos detonadores descobertos; a associação é estimada e alvos equidistantes são omitidos. Descobrir outro detonador revisa a divisão e limpa rotas incompatíveis.
+
 ## 0.6.2
 
 - Distingue baús Currency normais e dourados pelo ID do ícone lido do cliente, validado ao vivo; o modelo Animated é igual nos dois tipos.
